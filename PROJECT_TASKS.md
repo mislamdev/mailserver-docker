@@ -9,18 +9,18 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 0 — Architecture Sign-Off & Decisions |
-| **Active Task** | `T0.1` — Confirm tech stack & deployment decisions |
-| **Last Completed Task** | Planning & documentation (`ARCHITECTURE_PLAN.md`, `PROJECT_TASKS.md`) |
-| **Overall Progress** | `0 / 34` tasks completed (`0%`) |
-| **Blockers** | Awaiting user confirmation on Phase 0 Decision Log before starting implementation |
+| **Current Phase** | Phase 1 — Unified Docker Stack Foundation |
+| **Active Task** | `T1.1` — Create `deploy/.env.example` |
+| **Last Completed Task** | `T0.3` — Phase 0 complete (Decisions locked with 1Panel support + OpenAPI 3.1 contract committed) |
+| **Overall Progress** | `3 / 34` tasks completed (`9%`) |
+| **Blockers** | None |
 
 ### Phase Progress Summary
 
 | Phase | Name | Status | Completed |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | Architecture Sign-Off & Decisions | In Progress | 0 / 3 |
-| **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | Not Started | 0 / 5 |
+| **Phase 0** | Architecture Sign-Off & Decisions | Completed | 3 / 3 |
+| **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | Next | 0 / 5 |
 | **Phase 2** | Core API Service & Safe DMS Bridge | Not Started | 0 / 5 |
 | **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Not Started | 0 / 5 |
 | **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Not Started | 0 / 5 |
@@ -40,15 +40,15 @@
 
 ---
 
-## Decision Log (Confirm in Phase 0)
+## Decision Log (Locked in Phase 0)
 
 | ID | Decision | Recommended Default | Status | Chosen Value |
 | :--- | :--- | :--- | :--- | :--- |
-| `D1` | API Wrapper Language | **Go** (`net/http` + `chi` + SQLite — ~15 MB RAM, static binary) | Pending | _TBD (Go / Node.js TS / Python FastAPI)_ |
-| `D2` | Reverse Proxy & TLS | **Caddy** (auto Let's Encrypt + easy cert mount to DMS) | Pending | _TBD (Caddy / Nginx / Traefik / External)_ |
-| `D3` | Roundcube Database | **SQLite** (lightweight, zero extra container; Postgres for high scale) | Pending | _TBD (SQLite / PostgreSQL / MariaDB)_ |
-| `D4` | API Authentication | **API Key + JWT (RBAC)** for Web Terminal & Admin UI | Pending | _TBD_ |
-| `D5` | Primary Mail FQDN & Environment | Local test domain first (`mail.example.test`), prod via `.env` | Pending | _TBD_ |
+| `D1` | API Wrapper Language | **Go** (`net/http` + `chi` + SQLite — ~15 MB RAM, static binary) | Locked | **Go (`net/http` + `chi` + SQLite)** |
+| `D2` | Reverse Proxy & TLS | **1Panel (OpenResty) external proxy + mapped SSL certs (`DMS_SSL_TYPE=manual`)**, plus optional `--profile caddy` fallback | Locked | **1Panel OpenResty + Mapped SSL (`--profile caddy` optional)** |
+| `D3` | Roundcube Database | **SQLite** (lightweight, zero extra container) | Locked | **SQLite** |
+| `D4` | API Authentication | **API Key + JWT (RBAC)** for Web Terminal & Admin UI | Locked | **API Key + JWT (RBAC)** |
+| `D5` | Primary Mail FQDN & Environment | Local test domain first (`mail.example.test`), prod via `.env` | Locked | **Local `mail.example.test`, prod via `.env`** |
 
 ---
 
@@ -57,11 +57,11 @@
 Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped / Deferred
 
 ### Phase 0 — Architecture Sign-Off & Decisions
-- [ ] **T0.1** Confirm Decision Log (`D1`–`D5`) with the user.
+- [x] **T0.1** Confirm Decision Log (`D1`–`D5`) with the user (including 1Panel reverse proxy & SSL certificate mapping).
   - *Acceptance:* All 5 decisions have a confirmed value in the Decision Log.
-- [ ] **T0.2** Finalize OpenAPI 3.1 contract (`api/openapi/openapi.yaml`) for Web Terminal integration.
+- [x] **T0.2** Finalize OpenAPI 3.1 contract (`api/openapi/openapi.yaml`) for Web Terminal integration.
   - *Acceptance:* All endpoints, request/response schemas, and error codes defined and validated.
-- [ ] **T0.3** Commit finalized plan and contract to Git.
+- [x] **T0.3** Commit finalized plan and contract to Git.
   - *Acceptance:* Clean working tree with updated docs and OpenAPI spec.
 
 ### Phase 1 — Unified Docker Stack Foundation
@@ -147,3 +147,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | Date | Summary | Next Step |
 | :--- | :--- | :--- |
 | 2026-12-28 | Cloned `docker-mailserver` (v18.1.1 / `d7188426`), documented repo in `PROJECT_STRUCTURE.md`, initialized Git repo (`47f5df8`), and created `ARCHITECTURE_PLAN.md` + `PROJECT_TASKS.md`. | Confirm Phase 0 Decision Log (`D1`–`D5`) before starting Phase 1. |
+| 2026-12-28 | Completed Phase 0 (`T0.1`–`T0.3`): locked decisions (`D1`–`D5`) with 1Panel OpenResty proxy & SSL cert mapping (`DMS_SSL_TYPE=manual`) + optional `--profile caddy`, and wrote `api/openapi/openapi.yaml`. | Start Phase 1 (`T1.1`–`T1.5`): Unified Docker Compose stack. |

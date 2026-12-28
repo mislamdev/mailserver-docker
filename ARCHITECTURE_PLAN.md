@@ -3,7 +3,7 @@
 - **Workspace:** `/Users/mislam/Projects/Aziz Vai Projects/Mail-Server-Docker`
 - **Core Engine:** [`docker-mailserver`](file:///Users/mislam/Projects/Aziz%20Vai%20Projects/Mail-Server-Docker/docker-mailserver) (v18.1.1+, Debian 13-slim, Postfix + Dovecot 2.4 + Rspamd + Valkey)
 - **Related Files:** [`PROJECT_STRUCTURE.md`](file:///Users/mislam/Projects/Aziz%20Vai%20Projects/Mail-Server-Docker/PROJECT_STRUCTURE.md) | [`PROJECT_TASKS.md`](file:///Users/mislam/Projects/Aziz%20Vai%20Projects/Mail-Server-Docker/PROJECT_TASKS.md)
-- **Status:** Planning (No implementation started yet)
+- **Status:** Phase 0 Complete — Ready for Phase 1 Implementation
 
 ---
 
@@ -73,11 +73,14 @@ flowchart LR
     RC -->|"IMAP 143/993\nSMTP 587\nManageSieve 4190"| DMS
 ```
 
-### Recommended Lightweight Tech Stack (Confirm in Phase 0)
-- **API Wrapper Service:** **Go (`net/http` + `chi` + `modernc.org/sqlite`)** — compiles to a ~15 MB static binary, ~15–25 MB RAM at runtime, native DNS resolver (`net` / `miekg/dns`), native `crypto` & WebSocket support. *(Alternative options if preferred: Python FastAPI or Node.js/TypeScript Fastify — tracked in Decision Log in `PROJECT_TASKS.md`.)*
-- **DMS Execution Bridge:** `tecnativa/docker-socket-proxy` (or lightweight custom Unix socket proxy) allowing **only** `CONTAINERS=1`, `EXEC=1` (restricted to the `mailserver` container) — never exposing full Docker daemon privileges to the API.
-- **Webmail:** Official `roundcube/roundcubemail:latest-fpm-alpine` (or Apache Alpine) with SQLite (for small/medium deployments) or PostgreSQL/MariaDB (for large multi-tenant deployments).
-- **Reverse Proxy:** Caddy (automatic Let's Encrypt TLS + shared cert export to DMS) or Traefik/Nginx if already present on the host.
+### Confirmed Lightweight Tech Stack (Phase 0)
+- **API Wrapper Service:** **Go (`net/http` + `chi` + `modernc.org/sqlite`)** — compiles to a ~15 MB static binary, ~15–25 MB RAM at runtime, native DNS resolver (`net` / `miekg/dns`), native `crypto` & WebSocket support.
+- **DMS Execution Bridge:** `tecnativa/docker-socket-proxy` allowing **only** `CONTAINERS=1`, `EXEC=1` on an internal-only Docker network — never exposing full Docker daemon privileges to the API.
+- **Webmail:** Official `roundcube/roundcubemail:latest-fpm-alpine` (or Apache Alpine) backed by **SQLite** (zero extra database container).
+- **Reverse Proxy & SSL (1Panel-First + Optional Caddy Profile):**
+  - **1Panel (Primary / Default):** API (`127.0.0.1:8080`) and Roundcube (`127.0.0.1:8081`) bind strictly to localhost so **1Panel's OpenResty (Nginx)** proxies `api.*`, `webmail.*`, `autoconfig.*`, `autodiscover.*`, and `mta-sts.*` with 1Panel-managed SSL. 1Panel's SSL certificate directory (pushed via 1Panel SSL "Push to local directory" or site SSL path) is bind-mounted read-only into DMS (`/etc/dms/custom-certs:ro`) with `DMS_SSL_TYPE=manual`, `DMS_SSL_CERT_PATH=/etc/dms/custom-certs/fullchain.pem`, and `DMS_SSL_KEY_PATH=/etc/dms/custom-certs/privkey.pem`. DMS's `changedetector` watches these files and hot-reloads Postfix & Dovecot automatically on every 1Panel certificate renewal.
+  - **Standalone Fallback (`--profile caddy`):** Optional built-in Caddy service for non-1Panel VPS deployments.
+- **API Authentication:** **API Key + JWT (RBAC)** with `superadmin`, `domain_admin`, and `mailbox_user` roles.
 
 ---
 

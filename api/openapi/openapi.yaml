@@ -1,0 +1,976 @@
+openapi: 3.1.0
+info:
+  title: Mail Control API (Docker Mailserver Wrapper)
+  version: 1.0.0
+  description: >
+    Lightweight, production-ready REST API wrapper around docker-mailserver (DMS)
+    for Web Terminal and hosting-grade email management: domains, DNS/DKIM
+    generation & live verification, mailboxes, quotas, forwarders/aliases,
+    catch-all, Sieve auto-responders & filters, shared mailboxes, Roundcube
+    webmail integration, Postfix queue, Fail2ban, and real-time log streaming.
+
+servers:
+  - url: https://api.mail.example.com/api/v1
+    description: Production (via 1Panel OpenResty or Caddy reverse proxy)
+  - url: http://127.0.0.1:8080/api/v1
+    description: Localhost / Internal development
+
+security:
+  - BearerAuth: []
+  - ApiKeyAuth: []
+
+tags:
+  - name: System
+    description: Health, DMS service status, traffic summary, and live log streaming
+  - name: Domains
+    description: Managed mail domains, quotas, and domain health
+  - name: DNS & DKIM
+    description: DNS record generation, live DNS verification, and DKIM key management
+  - name: Mailboxes
+    description: Email accounts, passwords, quotas, cleanup, and send/receive restrictions
+  - name: Aliases & Forwarders
+    description: Email aliases, multi-recipient forwarders, catch-all, regex aliases, send-as, and SMTP relays
+  - name: Auto-Responder & Filters
+    description: Dovecot Sieve vacation auto-responders, per-user filters, and global rules
+  - name: Collaboration
+    description: Shared mailboxes (ACLs) and Dovecot master accounts
+  - name: Queue & Security
+    description: Postfix mail queue management and Fail2ban controls
+  - name: Webmail & Autoconfig
+    description: Roundcube SSO launch, MTA-STS, and Mozilla/Microsoft/Apple client auto-configuration
+  - name: Audit
+    description: Immutable audit trail of administrative actions
+
+paths:
+  # ---------------------------------------------------------------------------
+  # System & Observability
+  # ---------------------------------------------------------------------------
+  /health:
+    get:
+      tags: [System]
+      summary: Liveness & readiness check
+      security: []
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  dms_healthy: { type: boolean, example: true }
+                  timestamp: { type: string, format: date-time }
+
+  /system/status:
+    get:
+      tags: [System]
+      summary: Overall mail server status, version, FQDN, TLS cert expiry, and disk usage
+      responses:
+        '200':
+          description: System overview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStatus'
+
+  /system/services:
+    get:
+      tags: [System]
+      summary: Supervisor service statuses inside docker-mailserver
+      responses:
+        '200':
+          description: List of services and their state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  services:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceStatus'
+
+  /system/summary:
+    get:
+      tags: [System]
+      summary: Structured mail traffic summary (pflogsumm)
+      parameters:
+        - name: range
+          in: query
+          schema:
+            type: string
+            enum: [today, yesterday]
+            default: today
+      responses:
+        '200':
+          description: Traffic statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  range: { type: string }
+                  received: { type: integer }
+                  delivered: { type: integer }
+                  forwarded: { type: integer }
+                  deferred: { type: integer }
+                  bounced: { type: integer }
+                  rejected: { type: integer }
+
+  /system/logs/stream:
+    get:
+      tags: [System]
+      summary: Stream live filtered mail logs via Server-Sent Events (SSE) or WebSocket
+      parameters:
+        - name: service
+          in: query
+          schema: { type: string, example: postfix }
+        - name: query
+          in: query
+          description: Substring filter (e.g. domain or email address)
+          schema: { type: string }
+        - name: lines
+          in: query
+          description: Initial tail lines to replay
+          schema: { type: integer, default: 100, maximum: 1000 }
+      responses:
+        '200':
+          description: text/event-stream log stream
+
+  # ---------------------------------------------------------------------------
+  # Domains
+  # ---------------------------------------------------------------------------
+  /domains:
+    get:
+      tags: [Domains]
+      summary: List all managed mail domains
+      responses:
+        '200':
+          description: Domain list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  domains:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Domain'
+    post:
+      tags: [Domains]
+      summary: Register a new mail domain (and optionally generate DKIM keys)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDomainRequest'
+      responses:
+        '201':
+          description: Domain created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /domains/{domain}:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    get:
+      tags: [Domains]
+      summary: Get domain details, counts, and health summary
+      responses:
+        '200':
+          description: Domain detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Domains]
+      summary: Update domain limits or default quota
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                max_mailboxes: { type: integer, minimum: 0 }
+                max_aliases: { type: integer, minimum: 0 }
+                default_quota: { type: string, example: 1G }
+                active: { type: boolean }
+      responses:
+        '200':
+          description: Updated domain
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Domain'
+    delete:
+      tags: [Domains]
+      summary: Delete a mail domain
+      parameters:
+        - name: force
+          in: query
+          description: Force deletion even if mailboxes or aliases exist
+          schema: { type: boolean, default: false }
+      responses:
+        '204':
+          description: Domain deleted
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  # ---------------------------------------------------------------------------
+  # DNS & DKIM
+  # ---------------------------------------------------------------------------
+  /domains/{domain}/dns:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    get:
+      tags: [DNS & DKIM]
+      summary: Generate all required and recommended DNS records for the domain
+      responses:
+        '200':
+          description: Required DNS records (A, AAAA, MX, PTR, SPF, DKIM, DMARC, MTA-STS, TLS-RPT, Autoconfig/Autodiscover)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  domain: { type: string }
+                  records:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DNSRecord'
+
+  /domains/{domain}/dns/verify:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    post:
+      tags: [DNS & DKIM]
+      summary: Perform live DNS lookups and validate against expected records
+      responses:
+        '200':
+          description: Live DNS verification report
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  domain: { type: string }
+                  overall_status: { type: string, enum: [PASS, WARN, FAIL] }
+                  checked_at: { type: string, format: date-time }
+                  results:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DNSVerifyResult'
+
+  /domains/{domain}/dkim/generate:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    post:
+      tags: [DNS & DKIM]
+      summary: Generate DKIM keypair via DMS Rspamd (`setup config dkim`)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keytype: { type: string, enum: [rsa, ed25519], default: rsa }
+                keysize: { type: integer, enum: [1024, 2048, 4096], default: 2048 }
+                selector: { type: string, default: mail }
+                force: { type: boolean, default: false }
+      responses:
+        '201':
+          description: DKIM key generated and public TXT record returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DNSRecord'
+
+  /domains/{domain}/dkim/rotate:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    post:
+      tags: [DNS & DKIM]
+      summary: Generate a new DKIM key under a new selector for zero-downtime rotation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [selector]
+              properties:
+                selector: { type: string, example: mail202612 }
+                keytype: { type: string, enum: [rsa, ed25519], default: rsa }
+                keysize: { type: integer, enum: [2048, 4096], default: 2048 }
+      responses:
+        '201':
+          description: New DKIM selector key created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DNSRecord'
+
+  # ---------------------------------------------------------------------------
+  # Mailboxes
+  # ---------------------------------------------------------------------------
+  /mailboxes:
+    get:
+      tags: [Mailboxes]
+      summary: List mailboxes (optionally filtered by domain) with live quota usage
+      parameters:
+        - name: domain
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: List of mailboxes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mailboxes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Mailbox'
+    post:
+      tags: [Mailboxes]
+      summary: Create a new email mailbox
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, minLength: 8 }
+                quota: { type: string, example: 2G }
+      responses:
+        '201':
+          description: Mailbox created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mailbox'
+
+  /mailboxes/{email}:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    get:
+      tags: [Mailboxes]
+      summary: Get mailbox details, live storage usage, restrictions, and auto-responder state
+      responses:
+        '200':
+          description: Mailbox detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mailbox'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Mailboxes]
+      summary: Delete a mailbox
+      parameters:
+        - name: purge_data
+          in: query
+          description: Also delete stored maildir files from /var/mail
+          schema: { type: boolean, default: false }
+      responses:
+        '204':
+          description: Mailbox deleted
+
+  /mailboxes/{email}/password:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    patch:
+      tags: [Mailboxes]
+      summary: Update mailbox password (also used by Roundcube password plugin)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                current_password: { type: string, description: Required when called by mailbox_user }
+                password: { type: string, minLength: 8 }
+      responses:
+        '200':
+          description: Password updated
+
+  /mailboxes/{email}/quota:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    put:
+      tags: [Mailboxes]
+      summary: Set or remove mailbox quota (`0` or empty removes quota)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                quota: { type: string, example: 5G, nullable: true }
+      responses:
+        '200':
+          description: Quota updated
+
+  /mailboxes/{email}/restrictions:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    get:
+      tags: [Mailboxes]
+      summary: Get send/receive suspension state
+      responses:
+        '200':
+          description: Current restrictions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MailboxRestrictions'
+    put:
+      tags: [Mailboxes]
+      summary: Suspend or restore send/receive access (`setup email restrict`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MailboxRestrictions'
+      responses:
+        '200':
+          description: Restrictions updated
+
+  # ---------------------------------------------------------------------------
+  # Aliases, Forwarders, Catch-All, Send-As & Relays
+  # ---------------------------------------------------------------------------
+  /aliases:
+    get:
+      tags: [Aliases & Forwarders]
+      summary: List email aliases and forwarders (`postfix-virtual.cf`)
+      parameters:
+        - name: domain
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Alias list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  aliases:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Alias'
+    post:
+      tags: [Aliases & Forwarders]
+      summary: Add an alias or multi-recipient forwarder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, destinations]
+              properties:
+                source: { type: string, format: email }
+                destinations:
+                  type: array
+                  minItems: 1
+                  items: { type: string, format: email }
+      responses:
+        '201':
+          description: Alias created
+    delete:
+      tags: [Aliases & Forwarders]
+      summary: Delete an alias/forwarder entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, destination]
+              properties:
+                source: { type: string, format: email }
+                destination: { type: string, format: email }
+      responses:
+        '204':
+          description: Alias deleted
+
+  /domains/{domain}/catchall:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    put:
+      tags: [Aliases & Forwarders]
+      summary: Configure a domain catch-all recipient (`@domain target`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [destination]
+              properties:
+                destination: { type: string, format: email }
+      responses:
+        '200':
+          description: Catch-all updated
+    delete:
+      tags: [Aliases & Forwarders]
+      summary: Remove the domain catch-all rule
+      responses:
+        '204':
+          description: Catch-all removed
+
+  /senders:
+    get:
+      tags: [Aliases & Forwarders]
+      summary: List authorized send-as mappings (`postfix-senders.cf`)
+      responses:
+        '200':
+          description: Authorized senders list
+    post:
+      tags: [Aliases & Forwarders]
+      summary: Allow a mailbox to send from an additional sender address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sender, login]
+              properties:
+                sender: { type: string, format: email }
+                login: { type: string, format: email }
+      responses:
+        '201':
+          description: Sender mapping added
+    delete:
+      tags: [Aliases & Forwarders]
+      summary: Remove an authorized send-as mapping
+      responses:
+        '204':
+          description: Removed
+
+  /relays:
+    get:
+      tags: [Aliases & Forwarders]
+      summary: List external SMTP relay hosts (`setup relay list`)
+      responses:
+        '200':
+          description: Relay host list
+    post:
+      tags: [Aliases & Forwarders]
+      summary: Add a per-domain external SMTP relay host and optional SASL credentials
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [domain, host]
+              properties:
+                domain: { type: string }
+                host: { type: string, example: email-smtp.us-east-1.amazonaws.com }
+                port: { type: integer, default: 587 }
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '201':
+          description: Relay configured
+
+  /relays/{domain}:
+    parameters:
+      - $ref: '#/components/parameters/DomainParam'
+    delete:
+      tags: [Aliases & Forwarders]
+      summary: Remove relay configuration for a domain
+      responses:
+        '204':
+          description: Relay removed
+
+  # ---------------------------------------------------------------------------
+  # Auto-Responder (Vacation) & Sieve Filters
+  # ---------------------------------------------------------------------------
+  /mailboxes/{email}/autoresponder:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    get:
+      tags: [Auto-Responder & Filters]
+      summary: Get vacation / out-of-office auto-responder configuration
+      responses:
+        '200':
+          description: Auto-responder config
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutoResponder'
+    put:
+      tags: [Auto-Responder & Filters]
+      summary: Enable, update, or disable vacation auto-responder (validated via `sievec`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutoResponder'
+      responses:
+        '200':
+          description: Auto-responder updated
+
+  /mailboxes/{email}/sieve:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    get:
+      tags: [Auto-Responder & Filters]
+      summary: Get raw or structured per-account Sieve script (including forward-with-keep-copy)
+      responses:
+        '200':
+          description: Sieve script
+    put:
+      tags: [Auto-Responder & Filters]
+      summary: Validate (`sievec`) and deploy per-account Sieve script
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [script]
+              properties:
+                script: { type: string }
+      responses:
+        '200':
+          description: Sieve script compiled and applied
+        '400':
+          description: Sieve compilation error
+
+  # ---------------------------------------------------------------------------
+  # Collaboration (Shared Mailboxes)
+  # ---------------------------------------------------------------------------
+  /shares:
+    get:
+      tags: [Collaboration]
+      summary: List shared mailboxes (`dovecot-shares.cf`)
+      responses:
+        '200':
+          description: Shared mailboxes list
+    post:
+      tags: [Collaboration]
+      summary: Share a mailbox folder with another user (`setup share add`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, mailbox, user, rights]
+              properties:
+                owner: { type: string, format: email }
+                mailbox: { type: string, example: INBOX }
+                user: { type: string, format: email }
+                rights:
+                  type: array
+                  items: { type: string }
+                  example: [lookup, read, write-seen]
+      responses:
+        '201':
+          description: Share created
+    delete:
+      tags: [Collaboration]
+      summary: Revoke mailbox share (`setup share del`)
+      responses:
+        '204':
+          description: Share removed
+
+  # ---------------------------------------------------------------------------
+  # Queue & Security
+  # ---------------------------------------------------------------------------
+  /queue:
+    get:
+      tags: [Queue & Security]
+      summary: List Postfix mail queue (`postqueue -j`)
+      responses:
+        '200':
+          description: Mail queue items
+
+  /queue/flush:
+    post:
+      tags: [Queue & Security]
+      summary: Attempt immediate delivery of all queued mail (`postqueue -f`)
+      responses:
+        '200':
+          description: Queue flushed
+
+  /queue/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      tags: [Queue & Security]
+      summary: Delete a specific message from Postfix queue (`postsuper -d`)
+      responses:
+        '204':
+          description: Message deleted from queue
+
+  /fail2ban:
+    get:
+      tags: [Queue & Security]
+      summary: Get Fail2ban jail status and banned IPs
+      responses:
+        '200':
+          description: Fail2ban status
+
+  /fail2ban/ban:
+    post:
+      tags: [Queue & Security]
+      summary: Ban an IP address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ip]
+              properties:
+                ip: { type: string }
+      responses:
+        '200':
+          description: IP banned
+
+  /fail2ban/unban:
+    post:
+      tags: [Queue & Security]
+      summary: Unban an IP address
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ip]
+              properties:
+                ip: { type: string }
+      responses:
+        '200':
+          description: IP unbanned
+
+  # ---------------------------------------------------------------------------
+  # Webmail & Client Autoconfig
+  # ---------------------------------------------------------------------------
+  /webmail/sso-token:
+    post:
+      tags: [Webmail & Autoconfig]
+      summary: Generate short-lived webmail launch metadata/SSO token for Web Terminal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Webmail launch URL and expiry
+
+  /mailboxes/{email}/mobileconfig:
+    parameters:
+      - $ref: '#/components/parameters/EmailParam'
+    get:
+      tags: [Webmail & Autoconfig]
+      summary: Download Apple Mail (.mobileconfig) auto-setup profile
+      responses:
+        '200':
+          description: application/x-apple-aspen-config profile
+
+  # ---------------------------------------------------------------------------
+  # Audit Logs
+  # ---------------------------------------------------------------------------
+  /audit-logs:
+    get:
+      tags: [Audit]
+      summary: Query audit trail of administrative API actions
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, default: 50, maximum: 500 }
+        - name: actor
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: Audit log entries
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  parameters:
+    DomainParam:
+      name: domain
+      in: path
+      required: true
+      schema: { type: string, example: example.com }
+    EmailParam:
+      name: email
+      in: path
+      required: true
+      schema: { type: string, format: email, example: user@example.com }
+
+  responses:
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: Resource already exists or has active dependencies
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: { type: object }
+
+    SystemStatus:
+      type: object
+      properties:
+        fqdn: { type: string }
+        dms_release: { type: string }
+        dms_healthy: { type: boolean }
+        ssl_type: { type: string }
+        ssl_expires_at: { type: string, format: date-time, nullable: true }
+        domains_count: { type: integer }
+        mailboxes_count: { type: integer }
+        aliases_count: { type: integer }
+
+    ServiceStatus:
+      type: object
+      properties:
+        name: { type: string, example: postfix }
+        state: { type: string, example: RUNNING }
+        pid: { type: integer, nullable: true }
+        uptime: { type: string, example: '2 days, 4:12:00' }
+
+    CreateDomainRequest:
+      type: object
+      required: [domain]
+      properties:
+        domain: { type: string, example: example.com }
+        max_mailboxes: { type: integer, default: 0, description: '0 = unlimited' }
+        max_aliases: { type: integer, default: 0, description: '0 = unlimited' }
+        default_quota: { type: string, default: 1G }
+        generate_dkim: { type: boolean, default: true }
+        dkim_selector: { type: string, default: mail }
+
+    Domain:
+      type: object
+      properties:
+        domain: { type: string }
+        active: { type: boolean }
+        max_mailboxes: { type: integer }
+        max_aliases: { type: integer }
+        default_quota: { type: string }
+        mailbox_count: { type: integer }
+        alias_count: { type: integer }
+        dkim_selector: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+
+    DNSRecord:
+      type: object
+      properties:
+        purpose: { type: string, example: DKIM }
+        type: { type: string, enum: [A, AAAA, MX, TXT, CNAME, SRV, PTR] }
+        host: { type: string, example: mail._domainkey.example.com }
+        value: { type: string }
+        priority: { type: integer, nullable: true }
+        ttl: { type: integer, default: 3600 }
+        required: { type: boolean }
+
+    DNSVerifyResult:
+      type: object
+      properties:
+        purpose: { type: string }
+        type: { type: string }
+        host: { type: string }
+        expected: { type: string }
+        actual:
+          type: array
+          items: { type: string }
+        status: { type: string, enum: [PASS, WARN, MISSING, MISMATCH] }
+        hint: { type: string, nullable: true }
+
+    Mailbox:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        domain: { type: string }
+        quota_limit: { type: string, nullable: true, example: 2G }
+        quota_used_bytes: { type: integer }
+        quota_limit_bytes: { type: integer, nullable: true }
+        restrictions:
+          $ref: '#/components/schemas/MailboxRestrictions'
+        autoresponder_enabled: { type: boolean }
+
+    MailboxRestrictions:
+      type: object
+      properties:
+        send_blocked: { type: boolean }
+        receive_blocked: { type: boolean }
+
+    Alias:
+      type: object
+      properties:
+        source: { type: string }
+        destinations:
+          type: array
+          items: { type: string }
+        is_catchall: { type: boolean }
+
+    AutoResponder:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+        subject: { type: string, example: Out of Office }
+        body: { type: string }
+        days: { type: integer, default: 1, minimum: 1, maximum: 30 }
+        start_date: { type: string, format: date, nullable: true }
+        end_date: { type: string, format: date, nullable: true }
