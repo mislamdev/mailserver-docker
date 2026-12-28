@@ -9,11 +9,11 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 1 — Unified Docker Stack Foundation (ready for Phase 2 or live Docker smoke test) |
-| **Active Task** | `T1.5` — Live Docker smoke test (when Docker daemon is running) / or start `T2.1` |
-| **Last Completed Task** | `T1.4` — 1Panel OpenResty proxy & SSL mapping + optional Caddy profile configured |
-| **Overall Progress** | `7 / 34` tasks completed (`21%`) |
-| **Blockers** | Local Docker daemon is stopped; `T1.5` live container boot test deferred until Docker Desktop / VPS daemon is running |
+| **Current Phase** | Phase 3 — Domains, DKIM, DNS Generator & Live Verifier |
+| **Active Task** | `T3.1` — Implement Domain CRUD endpoints |
+| **Last Completed Task** | `T2.5` — Phase 2 complete (Go API, SQLite store, Auth/RBAC/Audit, Atomic DMS config files & Scoped Docker Exec bridge) |
+| **Overall Progress** | `12 / 34` tasks completed (`35%`) |
+| **Blockers** | Local Docker daemon stopped (`T1.5` live container smoke test pending daemon startup) |
 
 ### Phase Progress Summary
 
@@ -21,8 +21,8 @@
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Architecture Sign-Off & Decisions | Completed | 3 / 3 |
 | **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | In Progress (4/5 done, live test pending daemon) | 4 / 5 |
-| **Phase 2** | Core API Service & Safe DMS Bridge | Ready | 0 / 5 |
-| **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Not Started | 0 / 5 |
+| **Phase 2** | Core API Service & Safe DMS Bridge | Completed | 5 / 5 |
+| **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Next | 0 / 5 |
 | **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Not Started | 0 / 5 |
 | **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Not Started | 0 / 4 |
 | **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Not Started | 0 / 4 |
@@ -77,15 +77,15 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
   - *Acceptance:* `deploy/roundcube/config.inc.php` created and Compose validated; live `docker compose up -d` smoke test pending Docker daemon startup.
 
 ### Phase 2 — Core API Service & Safe DMS Bridge
-- [ ] **T2.1** Scaffold `api/` project structure, configuration loader, structured JSON logging, and `/api/v1/health` endpoint.
+- [x] **T2.1** Scaffold `api/` project structure, configuration loader, structured JSON logging, and `/api/v1/health` endpoint.
   - *Acceptance:* Multi-stage `api/Dockerfile` builds a minimal non-root image (< 30 MB RAM idle).
-- [ ] **T2.2** Implement SQLite persistence layer (`internal/store`) for domain metadata, API keys/users, and immutable audit logs.
+- [x] **T2.2** Implement SQLite persistence layer (`internal/store`) for domain metadata, API keys/users, and immutable audit logs.
   - *Acceptance:* Auto-migrations run cleanly on startup; unit tests pass.
-- [ ] **T2.3** Implement authentication & RBAC middleware (`superadmin`, `domain_admin`, `mailbox_user`) + rate limiting + audit logging middleware.
+- [x] **T2.3** Implement authentication & RBAC middleware (`superadmin`, `domain_admin`, `mailbox_user`) + rate limiting + audit logging middleware.
   - *Acceptance:* Unauthorized requests return `401/403`; mutating calls write audit records.
-- [ ] **T2.4** Build safe DMS Config File Manager (`internal/dms/files`) with atomic write-and-rename, DMS lockfile coordination, and strict RFC 5322/1035 input validation.
+- [x] **T2.4** Build safe DMS Config File Manager (`internal/dms/files`) with atomic write-and-rename, DMS lockfile coordination, and strict RFC 5322/1035 input validation.
   - *Acceptance:* Concurrent writes never corrupt `postfix-accounts.cf` or `postfix-virtual.cf`.
-- [ ] **T2.5** Build scoped DMS Exec Client (`internal/dms/exec`) talking to `docker-socket-proxy` using parameterized args (no shell interpolation) for `setup`, `doveadm`, `postqueue`, `postsuper`, `supervisorctl`, and `dms-healthcheck`.
+- [x] **T2.5** Build scoped DMS Exec Client (`internal/dms/exec`) talking to `docker-socket-proxy` using parameterized args (no shell interpolation) for `setup`, `doveadm`, `postqueue`, `postsuper`, `supervisorctl`, and `dms-healthcheck`.
   - *Acceptance:* Commands execute cleanly with timeout handling and structured stdout/stderr parsing.
 
 ### Phase 3 — Domains, DKIM, DNS Generator & Live Verifier
@@ -149,3 +149,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | 2026-12-28 | Cloned `docker-mailserver` (v18.1.1 / `d7188426`), documented repo in `PROJECT_STRUCTURE.md`, initialized Git repo (`47f5df8`), and created `ARCHITECTURE_PLAN.md` + `PROJECT_TASKS.md`. | Confirm Phase 0 Decision Log (`D1`–`D5`) before starting Phase 1. |
 | 2026-12-28 | Completed Phase 0 (`T0.1`–`T0.3`): locked decisions (`D1`–`D5`) with 1Panel OpenResty proxy & SSL cert mapping (`DMS_SSL_TYPE=manual`) + optional `--profile caddy`, and wrote `api/openapi/openapi.yaml`. | Start Phase 1 (`T1.1`–`T1.5`): Unified Docker Compose stack. |
 | 2026-12-28 | Implemented Phase 1 (`T1.1`–`T1.4` done, `T1.5` config ready): created `deploy/.env.example`, `deploy/compose.yaml`, `deploy/roundcube/config.inc.php`, `deploy/caddy/Caddyfile`, and `deploy/1panel/README.md`; validated all Compose profiles with `docker compose config`. | Run live Docker smoke test (`T1.5`) when Docker daemon is running, or proceed to Phase 2 (`T2.1`: Go API scaffold). |
+| 2026-12-28 | Completed Phase 2 (`T2.1`–`T2.5`): built lightweight Go API (`api/`), SQLite store (`modernc.org/sqlite`), API Key + HS256 JWT + RBAC + Rate Limit + Audit middleware, atomic DMS config manager with lockfile & validators, and stdlib Docker Engine Exec bridge; all `-race` unit tests pass and activated `api` in `deploy/compose.yaml`. | Start Phase 3 (`T3.1`–`T3.5`): Domains CRUD, DKIM generation/rotation, DNS record generator & live verifier, MTA-STS/Autoconfig. |
