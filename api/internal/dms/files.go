@@ -320,3 +320,54 @@ func (c *ConfigFiles) ListRelays() ([]RelayEntry, error) {
 	}
 	return out, nil
 }
+
+// ShareEntry represents one entry in dovecot-shares.cf (`owner|mailbox|user|rights...`).
+type ShareEntry struct {
+	Owner   string   `json:"owner"`
+	Mailbox string   `json:"mailbox"`
+	User    string   `json:"user"`
+	Rights  []string `json:"rights"`
+}
+
+// ListShares parses dovecot-shares.cf.
+func (c *ConfigFiles) ListShares() ([]ShareEntry, error) {
+	lines, err := c.ReadLines("dovecot-shares.cf")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ShareEntry, 0, len(lines))
+	for _, line := range lines {
+		parts := strings.Split(line, "|")
+		if len(parts) < 3 {
+			continue
+		}
+		var rights []string
+		if len(parts) >= 4 && strings.TrimSpace(parts[3]) != "" {
+			rights = strings.Fields(parts[3])
+		}
+		out = append(out, ShareEntry{
+			Owner:   strings.ToLower(strings.TrimSpace(parts[0])),
+			Mailbox: strings.TrimSpace(parts[1]),
+			User:    strings.ToLower(strings.TrimSpace(parts[2])),
+			Rights:  rights,
+		})
+	}
+	return out, nil
+}
+
+// ListMasters parses dovecot-masters.cf (`username|{SHA512-CRYPT}...`) returning usernames.
+func (c *ConfigFiles) ListMasters() ([]string, error) {
+	lines, err := c.ReadLines("dovecot-masters.cf")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(lines))
+	for _, line := range lines {
+		user, _, ok := strings.Cut(line, "|")
+		if !ok || strings.TrimSpace(user) == "" {
+			continue
+		}
+		out = append(out, strings.TrimSpace(user))
+	}
+	return out, nil
+}

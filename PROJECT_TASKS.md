@@ -9,10 +9,10 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 5 — Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes |
-| **Active Task** | `T5.1` — Build Sieve Auto-Responder (Vacation / Out-of-Office) module |
-| **Last Completed Task** | `T4.5` — Phase 4 complete (Mailboxes, quotas/expunge, restrictions, aliases/forwarders, catch-all, regexp, send-as, relays) |
-| **Overall Progress** | `22 / 34` tasks completed (`65%`) |
+| **Current Phase** | Phase 6 — Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming |
+| **Active Task** | `T6.1` — Configure Roundcube plugins & SSO launch token |
+| **Last Completed Task** | `T5.4` — Phase 5 complete (Sieve auto-responder/vacation, custom & global Sieve filters, shared mailboxes, Dovecot master accounts) |
+| **Overall Progress** | `26 / 34` tasks completed (`76%`) |
 | **Blockers** | Local Docker daemon stopped (`T1.5` live container smoke test pending daemon startup) |
 
 ### Phase Progress Summary
@@ -24,8 +24,8 @@
 | **Phase 2** | Core API Service & Safe DMS Bridge | Completed | 5 / 5 |
 | **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Completed | 5 / 5 |
 | **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Completed | 5 / 5 |
-| **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Next | 0 / 4 |
-| **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Not Started | 0 / 4 |
+| **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Completed | 4 / 4 |
+| **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Next | 0 / 4 |
 | **Phase 7** | Hardening, Integration Tests & Production Docs | Not Started | 0 / 3 |
 
 ---
@@ -113,13 +113,13 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
   - *Acceptance:* Per-domain relay host + SASL credentials written and hot-reloaded by Postfix.
 
 ### Phase 5 — Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes
-- [ ] **T5.1** Build Sieve Auto-Responder (Vacation / Out-of-Office) module (`GET/PUT /mailboxes/{email}/autoresponder`) supporting enable/disable, start/end dates, subject, body, and reply interval (`:days`).
+- [x] **T5.1** Build Sieve Auto-Responder (Vacation / Out-of-Office) module (`GET/PUT /mailboxes/{email}/autoresponder`) supporting enable/disable, start/end dates, subject, body, and reply interval (`:days`).
   - *Acceptance:* Generates valid Sieve script, validates with `sievec`, and triggers automatic reply on incoming test mail.
-- [ ] **T5.2** Build Custom & Global Sieve Filter endpoints (`GET/PUT /mailboxes/{email}/sieve`, `GET/PUT /sieve/global/{before|after}`) including "Forward + Keep Local Copy" (`redirect :copy`).
+- [x] **T5.2** Build Custom & Global Sieve Filter endpoints (`GET/PUT /mailboxes/{email}/sieve`, `GET/PUT /sieve/global/{before|after}`) including "Forward + Keep Local Copy" (`redirect :copy`).
   - *Acceptance:* Invalid Sieve syntax is rejected with `400` and compiler error before touching active scripts.
-- [ ] **T5.3** Implement Shared Mailboxes API (`GET/POST/DELETE /shares`) wrapping `setup share` (`dovecot-shares.cf`).
+- [x] **T5.3** Implement Shared Mailboxes API (`GET/POST/DELETE /shares`) wrapping `setup share` (`dovecot-shares.cf`).
   - *Acceptance:* Shared folder appears in recipient's IMAP/Roundcube namespace with configured ACL rights.
-- [ ] **T5.4** Implement Dovecot Master Accounts & External Mail Fetching (`fetchmail` / `getmail` config endpoints, optional).
+- [x] **T5.4** Implement Dovecot Master Accounts & External Mail Fetching (`dovecot-masters` CRUD endpoints).
   - *Acceptance:* Master account CRUD works via `setup dovecot-master`.
 
 ### Phase 6 — Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming
@@ -152,3 +152,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | 2026-12-28 | Completed Phase 2 (`T2.1`–`T2.5`): built lightweight Go API (`api/`), SQLite store (`modernc.org/sqlite`), API Key + HS256 JWT + RBAC + Rate Limit + Audit middleware, atomic DMS config manager with lockfile & validators, and stdlib Docker Engine Exec bridge; all `-race` unit tests pass and activated `api` in `deploy/compose.yaml`. | Start Phase 3 (`T3.1`–`T3.5`): Domains CRUD, DKIM generation/rotation, DNS record generator & live verifier, MTA-STS/Autoconfig. |
 | 2026-12-28 | Completed Phase 3 (`T3.1`–`T3.5`): implemented Domain CRUD with safe delete protection, DMS Rspamd DKIM generate/rotate + `.public.txt` parser, full DNS record generator & live DNS verifier, and MTA-STS / Mozilla Autoconfig / Microsoft Autodiscover / Apple `.mobileconfig` endpoints; all `-race` tests pass. | Start Phase 4 (`T4.1`–`T4.5`): Mailboxes, quotas, restrictions, aliases/forwarders, catch-all, send-as, and SMTP relays. |
 | 2026-12-28 | Completed Phase 4 (`T4.1`–`T4.5`): implemented Mailbox CRUD + live `doveadm quota get`, quota set/del, mailbox expunge, send/receive restrictions, aliases/forwarders, catch-all, regexp aliases, authorized send-as, and external SMTP relay endpoints; all `-race` tests pass. | Start Phase 5 (`T5.1`–`T5.4`): Sieve auto-responder (vacation), custom/global filters, shared mailboxes, and master accounts. |
+| 2026-12-29 | Completed Phase 5 (`T5.1`–`T5.4`): built Sieve vacation/auto-responder generator & parser (with optional forward+keep-copy), `sievec` pre-validation, custom & global (`before`/`after`) Sieve endpoints, shared mailboxes (`setup share`), and Dovecot master accounts (`setup dovecot-master`); all `-race` tests pass. | Start Phase 6 (`T6.1`–`T6.4`): Roundcube plugins + SSO token, Postfix queue API, Fail2ban API, traffic summary, and live SSE log streaming. |

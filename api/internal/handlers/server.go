@@ -73,6 +73,10 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 			r.Get("/mailboxes/{email}", s.handleGetMailbox)
 			r.Patch("/mailboxes/{email}/password", s.handleUpdateMailboxPassword)
 			r.Get("/mailboxes/{email}/mobileconfig", s.handleAppleMobileConfig)
+			r.Get("/mailboxes/{email}/autoresponder", s.handleGetAutoResponder)
+			r.Put("/mailboxes/{email}/autoresponder", s.handleUpdateAutoResponder)
+			r.Get("/mailboxes/{email}/sieve", s.handleGetMailboxSieve)
+			r.Put("/mailboxes/{email}/sieve", s.handleUpdateMailboxSieve)
 
 			// Superadmin / Domain Admin endpoints
 			r.Group(func(r chi.Router) {
@@ -105,6 +109,11 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Get("/senders", s.handleListSenders)
 				r.Post("/senders", s.handleAddSender)
 				r.Delete("/senders", s.handleDeleteSender)
+
+				// Shared Mailboxes
+				r.Get("/shares", s.handleListShares)
+				r.Post("/shares", s.handleAddShare)
+				r.Delete("/shares", s.handleDeleteShare)
 			})
 
 			// Superadmin-only endpoints
@@ -118,6 +127,11 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Get("/relays", s.handleListRelays)
 				r.Post("/relays", s.handleAddRelay)
 				r.Delete("/relays/{domain}", s.handleDeleteRelay)
+				r.Get("/sieve/global/{position}", s.handleGetGlobalSieve)
+				r.Put("/sieve/global/{position}", s.handleUpdateGlobalSieve)
+				r.Get("/dovecot-masters", s.handleListMasters)
+				r.Post("/dovecot-masters", s.handleAddMaster)
+				r.Delete("/dovecot-masters/{username}", s.handleDeleteMaster)
 				r.Get("/audit-logs", s.handleAuditLogs)
 			})
 		})
