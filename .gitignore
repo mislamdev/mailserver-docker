@@ -1,5 +1,9 @@
 # Cloned upstream repository
 docker-mailserver/
 
+# Local deployment secrets & runtime data
+deploy/.env
+deploy/docker-data/
+
 # macOS
 .DS_Store

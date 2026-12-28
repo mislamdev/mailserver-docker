@@ -1,0 +1,19 @@
+# Optional standalone Caddy reverse proxy (activate with: docker compose --profile caddy up -d)
+# If you are using 1Panel (OpenResty), you do NOT need this profile; see deploy/1panel/README.md.
+
+{$WEBMAIL_DOMAIN} {
+	encode gzip zstd
+	reverse_proxy roundcube:80 {
+		header_up X-Forwarded-Proto https
+	}
+}
+
+{$API_DOMAIN} {
+	reverse_proxy api:8080 {
+		flush_interval -1
+	}
+}
+
+{$AUTOCONFIG_DOMAIN}, {$AUTODISCOVER_DOMAIN}, {$MTA_STS_DOMAIN} {
+	reverse_proxy api:8080
+}

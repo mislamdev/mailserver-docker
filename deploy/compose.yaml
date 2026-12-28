@@ -1,0 +1,257 @@
+---
+name: mail-server-stack
+
+services:
+  # ===========================================================================
+  # 1. Docker Mailserver (Core MTA / IMAP / Sieve / Rspamd / Fail2ban)
+  # ===========================================================================
+  mailserver:
+    image: ghcr.io/docker-mailserver/docker-mailserver:latest
+    container_name: mailserver
+    hostname: ${DMS_FQDN:-mail.example.test}
+    restart: unless-stopped
+    stop_grace_period: 1m
+    cap_add:
+      - NET_ADMIN # Required when DMS_ENABLE_FAIL2BAN=1
+    environment:
+      - TZ=${TZ:-UTC}
+      - DMS_FQDN=${DMS_FQDN:-mail.example.test}
+      - DMS_POSTMASTER_ADDRESS=${DMS_POSTMASTER_ADDRESS:-postmaster@example.test}
+      - DMS_LOG_LEVEL=${DMS_LOG_LEVEL:-info}
+
+      # TLS / SSL (Default: manual with 1Panel-pushed certs)
+      - DMS_SSL_TYPE=${DMS_SSL_TYPE:-manual}
+      - DMS_SSL_CERT_PATH=${DMS_SSL_CERT_PATH:-/etc/dms/custom-certs/fullchain.pem}
+      - DMS_SSL_KEY_PATH=${DMS_SSL_KEY_PATH:-/etc/dms/custom-certs/privkey.pem}
+      - DMS_TLS_LEVEL=${DMS_TLS_LEVEL:-modern}
+
+      # Anti-Spam, DKIM, DMARC & Spoof Protection
+      - DMS_ENABLE_RSPAMD=${DMS_ENABLE_RSPAMD:-1}
+      - DMS_ENABLE_RSPAMD_VALKEY=${DMS_ENABLE_RSPAMD_VALKEY:-1}
+      - DMS_RSPAMD_LEARN=${DMS_RSPAMD_LEARN:-1}
+      - DMS_RSPAMD_GREYLISTING=${DMS_RSPAMD_GREYLISTING:-0}
+      - DMS_RSPAMD_HFILTER=${DMS_RSPAMD_HFILTER:-1}
+      - DMS_MOVE_SPAM_TO_JUNK=${DMS_MOVE_SPAM_TO_JUNK:-1}
+      - DMS_MARK_SPAM_AS_READ=${DMS_MARK_SPAM_AS_READ:-0}
+      - DMS_SPOOF_PROTECTION=${DMS_SPOOF_PROTECTION:-1}
+
+      # Optional Heavy / Legacy Filters
+      - DMS_ENABLE_CLAMAV=${DMS_ENABLE_CLAMAV:-0}
+      - DMS_ENABLE_AMAVIS=${DMS_ENABLE_AMAVIS:-0}
+      - DMS_ENABLE_SPAMASSASSIN=${DMS_ENABLE_SPAMASSASSIN:-0}
+      - DMS_ENABLE_OPENDKIM=${DMS_ENABLE_OPENDKIM:-0}
+      - DMS_ENABLE_OPENDMARC=${DMS_ENABLE_OPENDMARC:-0}
+      - DMS_ENABLE_POLICYD_SPF=${DMS_ENABLE_POLICYD_SPF:-0}
+
+      # Hosting Features (IMAP, ManageSieve, Quotas, Shared Mailboxes, Fail2ban, MTA-STS)
+      - DMS_ENABLE_IMAP=${DMS_ENABLE_IMAP:-1}
+      - DMS_ENABLE_POP3=${DMS_ENABLE_POP3:-0}
+      - DMS_ENABLE_MANAGESIEVE=${DMS_ENABLE_MANAGESIEVE:-1}
+      - DMS_ENABLE_QUOTAS=${DMS_ENABLE_QUOTAS:-1}
+      - DMS_ENABLE_SHARED_MAILBOXES=${DMS_ENABLE_SHARED_MAILBOXES:-1}
+      - DMS_ENABLE_FAIL2BAN=${DMS_ENABLE_FAIL2BAN:-1}
+      - DMS_ENABLE_MTA_STS=${DMS_ENABLE_MTA_STS:-1}
+      - DMS_ENABLE_SRS=${DMS_ENABLE_SRS:-0}
+
+      # Limits & Protocols
+      - DMS_POSTFIX_MESSAGE_SIZE_LIMIT=${DMS_POSTFIX_MESSAGE_SIZE_LIMIT:-25000000}
+      - DMS_POSTFIX_INET_PROTOCOLS=${DMS_POSTFIX_INET_PROTOCOLS:-all}
+      - DMS_DOVECOT_INET_PROTOCOLS=${DMS_DOVECOT_INET_PROTOCOLS:-all}
+    ports:
+      # SMTP (Server-to-Server, STARTTLS, no auth)
+      - target: 25
+        published: 25
+      # IMAP4 (STARTTLS)
+      - target: 143
+        published: 143
+      # SMTPS (Implicit TLS)
+      - target: 465
+        published: 465
+      # Submission (STARTTLS)
+      - target: 587
+        published: 587
+      # IMAPS (Implicit TLS)
+      - target: 993
+        published: 993
+      # Note: ManageSieve (4190) stays internal-only on mail-internal for Roundcube
+    volumes:
+      - ./docker-data/dms/mail-data:/var/mail
+      - ./docker-data/dms/mail-state:/var/mail-state
+      - ./docker-data/dms/mail-logs:/var/log/mail
+      - ./docker-data/dms/config:/tmp/docker-mailserver
+      - ${SSL_CERT_DIR:-./docker-data/certs}:/etc/dms/custom-certs:ro
+      - /etc/localtime:/etc/localtime:ro
+    healthcheck:
+      test: ["CMD", "dms-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    networks:
+      - mail-internal
+
+  # ===========================================================================
+  # 2. Scoped Docker Socket Proxy (Least-Privilege Bridge for Mail Control API)
+  # ===========================================================================
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: dms-socket-proxy
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /run
+    environment:
+      - LOG_LEVEL=warning
+      - CONTAINERS=1
+      - EXEC=1
+      - POST=1
+      - AUTH=0
+      - BUILD=0
+      - COMMIT=0
+      - CONFIGS=0
+      - DISTRIBUTION=0
+      - EVENTS=0
+      - IMAGES=0
+      - INFO=0
+      - NETWORKS=0
+      - NODES=0
+      - PLUGINS=0
+      - SECRETS=0
+      - SERVICES=0
+      - SESSION=0
+      - SWARM=0
+      - SYSTEM=0
+      - TASKS=0
+      - VOLUMES=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+    networks:
+      - mail-control
+
+  # ===========================================================================
+  # 3. Roundcube Webmail (SQLite, IMAP + SMTP + ManageSieve + Rspamd Learn)
+  # ===========================================================================
+  roundcube:
+    image: roundcube/roundcubemail:latest
+    container_name: mail-roundcube
+    restart: unless-stopped
+    depends_on:
+      mailserver:
+        condition: service_healthy
+    environment:
+      - TZ=${TZ:-UTC}
+      - ROUNDCUBEMAIL_DB_TYPE=sqlite
+      - ROUNDCUBEMAIL_DEFAULT_HOST=tls://mailserver
+      - ROUNDCUBEMAIL_DEFAULT_PORT=143
+      - ROUNDCUBEMAIL_SMTP_SERVER=tls://mailserver
+      - ROUNDCUBEMAIL_SMTP_PORT=587
+      - ROUNDCUBEMAIL_UPLOAD_MAX_FILESIZE=${ROUNDCUBE_MAX_UPLOAD:-25M}
+      - ROUNDCUBEMAIL_PLUGINS=archive,zipdownload,managesieve,markasjunk
+      - ROUNDCUBE_DES_KEY=${ROUNDCUBE_DES_KEY:-CHANGE_ME_24_CHAR_SECRET}
+      - ROUNDCUBE_PRODUCT_NAME=${ROUNDCUBE_PRODUCT_NAME:-Webmail}
+    ports:
+      # Bound to localhost by default so 1Panel OpenResty proxies HTTPS to it
+      - "${WEBMAIL_BIND_IP:-127.0.0.1}:${WEBMAIL_PORT:-8081}:80"
+    volumes:
+      - ./docker-data/roundcube/db:/var/roundcube/db
+      - ./docker-data/roundcube/temp:/tmp/roundcube-temp
+      - ./roundcube/config.inc.php:/var/roundcube/config/dms-custom.inc.php:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:80/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+    networks:
+      - mail-internal
+
+  # ===========================================================================
+  # 4. Mail Control API Wrapper (Built & Activated in Phase 2)
+  # ===========================================================================
+  api:
+    build:
+      context: ../api
+      dockerfile: Dockerfile
+    container_name: mail-control-api
+    profiles: ["api"]
+    restart: unless-stopped
+    depends_on:
+      mailserver:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    environment:
+      - TZ=${TZ:-UTC}
+      - DMS_CONTAINER_NAME=mailserver
+      - DMS_FQDN=${DMS_FQDN:-mail.example.test}
+      - DMS_CONFIG_DIR=/tmp/docker-mailserver
+      - DMS_LOGS_DIR=/var/log/mail
+      - DOCKER_HOST=tcp://docker-socket-proxy:2375
+      - SERVER_PUBLIC_IP=${SERVER_PUBLIC_IP:-}
+      - WEBMAIL_URL=https://${WEBMAIL_DOMAIN:-webmail.example.test}
+      - API_ADMIN_KEY=${API_ADMIN_KEY:-CHANGE_ME_ADMIN_API_KEY}
+      - API_JWT_SECRET=${API_JWT_SECRET:-CHANGE_ME_JWT_SIGNING_SECRET}
+      - API_CORS_ORIGINS=${API_CORS_ORIGINS:-*}
+      - API_DB_PATH=/var/lib/mail-api/mail-api.db
+    ports:
+      # Bound to localhost by default so 1Panel OpenResty proxies HTTPS to it
+      - "${API_BIND_IP:-127.0.0.1}:${API_PORT:-8080}:8080"
+    volumes:
+      - ./docker-data/dms/config:/tmp/docker-mailserver
+      - ./docker-data/dms/mail-logs:/var/log/mail:ro
+      - ./docker-data/api:/var/lib/mail-api
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - mail-internal
+      - mail-control
+
+  # ===========================================================================
+  # 5. Optional Standalone Caddy Reverse Proxy (For non-1Panel VPS deployments)
+  #    Enable with: docker compose --profile caddy up -d
+  # ===========================================================================
+  caddy:
+    image: caddy:2-alpine
+    container_name: mail-caddy
+    profiles: ["caddy"]
+    restart: unless-stopped
+    environment:
+      - API_DOMAIN=${API_DOMAIN:-api.mail.example.test}
+      - WEBMAIL_DOMAIN=${WEBMAIL_DOMAIN:-webmail.example.test}
+      - AUTOCONFIG_DOMAIN=${AUTOCONFIG_DOMAIN:-autoconfig.example.test}
+      - AUTODISCOVER_DOMAIN=${AUTODISCOVER_DOMAIN:-autodiscover.example.test}
+      - MTA_STS_DOMAIN=${MTA_STS_DOMAIN:-mta-sts.example.test}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./docker-data/caddy/data:/data
+      - ./docker-data/caddy/config:/config
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+    networks:
+      - mail-internal
+
+networks:
+  mail-internal:
+    driver: bridge
+  mail-control:
+    driver: bridge
+    internal: true

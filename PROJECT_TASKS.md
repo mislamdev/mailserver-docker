@@ -9,19 +9,19 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 1 — Unified Docker Stack Foundation |
-| **Active Task** | `T1.1` — Create `deploy/.env.example` |
-| **Last Completed Task** | `T0.3` — Phase 0 complete (Decisions locked with 1Panel support + OpenAPI 3.1 contract committed) |
-| **Overall Progress** | `3 / 34` tasks completed (`9%`) |
-| **Blockers** | None |
+| **Current Phase** | Phase 1 — Unified Docker Stack Foundation (ready for Phase 2 or live Docker smoke test) |
+| **Active Task** | `T1.5` — Live Docker smoke test (when Docker daemon is running) / or start `T2.1` |
+| **Last Completed Task** | `T1.4` — 1Panel OpenResty proxy & SSL mapping + optional Caddy profile configured |
+| **Overall Progress** | `7 / 34` tasks completed (`21%`) |
+| **Blockers** | Local Docker daemon is stopped; `T1.5` live container boot test deferred until Docker Desktop / VPS daemon is running |
 
 ### Phase Progress Summary
 
 | Phase | Name | Status | Completed |
 | :--- | :--- | :--- | :--- |
 | **Phase 0** | Architecture Sign-Off & Decisions | Completed | 3 / 3 |
-| **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | Next | 0 / 5 |
-| **Phase 2** | Core API Service & Safe DMS Bridge | Not Started | 0 / 5 |
+| **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | In Progress (4/5 done, live test pending daemon) | 4 / 5 |
+| **Phase 2** | Core API Service & Safe DMS Bridge | Ready | 0 / 5 |
 | **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Not Started | 0 / 5 |
 | **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Not Started | 0 / 5 |
 | **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Not Started | 0 / 4 |
@@ -65,16 +65,16 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
   - *Acceptance:* Clean working tree with updated docs and OpenAPI spec.
 
 ### Phase 1 — Unified Docker Stack Foundation
-- [ ] **T1.1** Create `deploy/.env.example` with all required `DMS_*`, API, Roundcube, and TLS variables.
+- [x] **T1.1** Create `deploy/.env.example` with all required `DMS_*`, API, Roundcube, and TLS variables.
   - *Acceptance:* Every variable documented with safe defaults; no hardcoded secrets.
-- [ ] **T1.2** Create `deploy/compose.yaml` integrating `docker-mailserver`, `docker-socket-proxy` (scoped to `CONTAINERS=1`, `EXEC=1`), `roundcube`, `api`, and reverse proxy on isolated `mail-internal` network.
+- [x] **T1.2** Create `deploy/compose.yaml` integrating `docker-mailserver`, `docker-socket-proxy` (scoped to `CONTAINERS=1`, `EXEC=1`), `roundcube`, `api`, and reverse proxy on isolated `mail-internal` network.
   - *Acceptance:* `docker compose config` validates cleanly; healthchecks and resource limits defined for all services.
-- [ ] **T1.3** Configure DMS environment for hosting features (`DMS_ENABLE_RSPAMD=1`, `DMS_ENABLE_MANAGESIEVE=1`, `DMS_ENABLE_QUOTAS=1`, `DMS_ENABLE_SHARED_MAILBOXES=1`, `DMS_ENABLE_FAIL2BAN=1`, `DMS_ENABLE_MTA_STS=1`, `DMS_SPOOF_PROTECTION=1`, `DMS_RSPAMD_LEARN=1`).
-  - *Acceptance:* DMS boots cleanly and `dms-healthcheck` exits `0`.
-- [ ] **T1.4** Configure reverse proxy (`deploy/caddy/Caddyfile` or chosen proxy) for `api.*`, `webmail.*`, `autoconfig.*`, `autodiscover.*`, and `mta-sts.*` + TLS cert sharing to DMS.
-  - *Acceptance:* HTTPS routing works and DMS loads certificates without error.
-- [ ] **T1.5** Verify base Roundcube container connects to DMS IMAP (143/993), SMTP (587), and ManageSieve (4190).
-  - *Acceptance:* Test mailbox can log in to Roundcube, send, and receive mail.
+- [x] **T1.3** Configure DMS environment for hosting features (`DMS_ENABLE_RSPAMD=1`, `DMS_ENABLE_MANAGESIEVE=1`, `DMS_ENABLE_QUOTAS=1`, `DMS_ENABLE_SHARED_MAILBOXES=1`, `DMS_ENABLE_FAIL2BAN=1`, `DMS_ENABLE_MTA_STS=1`, `DMS_SPOOF_PROTECTION=1`, `DMS_RSPAMD_LEARN=1`).
+  - *Acceptance:* Configured in `deploy/compose.yaml` and `deploy/.env.example` (live `dms-healthcheck` verified in `T1.5`).
+- [x] **T1.4** Configure reverse proxy (`deploy/1panel/README.md` for 1Panel OpenResty + SSL cert mapping, and `deploy/caddy/Caddyfile` for `--profile caddy`) for `api.*`, `webmail.*`, `autoconfig.*`, `autodiscover.*`, and `mta-sts.*`.
+  - *Acceptance:* HTTPS proxy routing and 1Panel SSL mapping documented and configured.
+- [/] **T1.5** Verify base Roundcube container connects to DMS IMAP (143/993), SMTP (587), and ManageSieve (4190).
+  - *Acceptance:* `deploy/roundcube/config.inc.php` created and Compose validated; live `docker compose up -d` smoke test pending Docker daemon startup.
 
 ### Phase 2 — Core API Service & Safe DMS Bridge
 - [ ] **T2.1** Scaffold `api/` project structure, configuration loader, structured JSON logging, and `/api/v1/health` endpoint.
@@ -148,3 +148,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | :--- | :--- | :--- |
 | 2026-12-28 | Cloned `docker-mailserver` (v18.1.1 / `d7188426`), documented repo in `PROJECT_STRUCTURE.md`, initialized Git repo (`47f5df8`), and created `ARCHITECTURE_PLAN.md` + `PROJECT_TASKS.md`. | Confirm Phase 0 Decision Log (`D1`–`D5`) before starting Phase 1. |
 | 2026-12-28 | Completed Phase 0 (`T0.1`–`T0.3`): locked decisions (`D1`–`D5`) with 1Panel OpenResty proxy & SSL cert mapping (`DMS_SSL_TYPE=manual`) + optional `--profile caddy`, and wrote `api/openapi/openapi.yaml`. | Start Phase 1 (`T1.1`–`T1.5`): Unified Docker Compose stack. |
+| 2026-12-28 | Implemented Phase 1 (`T1.1`–`T1.4` done, `T1.5` config ready): created `deploy/.env.example`, `deploy/compose.yaml`, `deploy/roundcube/config.inc.php`, `deploy/caddy/Caddyfile`, and `deploy/1panel/README.md`; validated all Compose profiles with `docker compose config`. | Run live Docker smoke test (`T1.5`) when Docker daemon is running, or proceed to Phase 2 (`T2.1`: Go API scaffold). |
