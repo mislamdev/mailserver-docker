@@ -9,10 +9,10 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 6 — Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming |
-| **Active Task** | `T6.1` — Configure Roundcube plugins & SSO launch token |
-| **Last Completed Task** | `T5.4` — Phase 5 complete (Sieve auto-responder/vacation, custom & global Sieve filters, shared mailboxes, Dovecot master accounts) |
-| **Overall Progress** | `26 / 34` tasks completed (`76%`) |
+| **Current Phase** | Phase 7 — Hardening, Integration Tests & Production Docs |
+| **Active Task** | `T7.1` — End-to-end integration test suite |
+| **Last Completed Task** | `T6.4` — Phase 6 complete (Roundcube password plugin + SSO token, Postfix queue API, Fail2ban API, traffic summary & SSE live log streaming) |
+| **Overall Progress** | `30 / 34` tasks completed (`88%`) |
 | **Blockers** | Local Docker daemon stopped (`T1.5` live container smoke test pending daemon startup) |
 
 ### Phase Progress Summary
@@ -25,8 +25,8 @@
 | **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Completed | 5 / 5 |
 | **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Completed | 5 / 5 |
 | **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Completed | 4 / 4 |
-| **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Next | 0 / 4 |
-| **Phase 7** | Hardening, Integration Tests & Production Docs | Not Started | 0 / 3 |
+| **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Completed | 4 / 4 |
+| **Phase 7** | Hardening, Integration Tests & Production Docs | Next | 0 / 3 |
 
 ---
 
@@ -123,13 +123,13 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
   - *Acceptance:* Master account CRUD works via `setup dovecot-master`.
 
 ### Phase 6 — Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming
-- [ ] **T6.1** Configure Roundcube plugins (`managesieve`, `markasjunk`, `archive`, `zipdownload`, and API-backed `password` plugin) + optional SSO launch token endpoint (`POST /webmail/sso-token`).
+- [x] **T6.1** Configure Roundcube plugins (`managesieve`, `markasjunk`, `archive`, `zipdownload`, and API-backed `password` plugin) + optional SSO launch token endpoint (`POST /webmail/sso-token`).
   - *Acceptance:* Users can change password, edit vacation/filters, and train Rspamd Junk directly from Roundcube.
-- [ ] **T6.2** Implement Postfix Mail Queue API (`GET /queue` via `postqueue -j`, `POST /queue/flush`, `DELETE /queue/{id}`).
+- [x] **T6.2** Implement Postfix Mail Queue API (`GET /queue` via `postqueue -j`, `POST /queue/flush`, `DELETE /queue/{id}`).
   - *Acceptance:* Deferred/active queue entries returned as structured JSON and manageable from Web Terminal.
-- [ ] **T6.3** Implement Fail2ban API (`GET /fail2ban`, `POST /fail2ban/ban`, `/unban`, `/ignore`) wrapping `setup fail2ban`.
+- [x] **T6.3** Implement Fail2ban API (`GET /fail2ban`, `POST /fail2ban/ban`, `/unban`, `/ignore`, `/consider`) wrapping `setup fail2ban`.
   - *Acceptance:* Banned IPs listed, banned, and unbanned cleanly.
-- [ ] **T6.4** Implement System Status, Traffic Summary (`pflogsumm`), and Real-Time Log Streaming (`WS / SSE /api/v1/system/logs/stream`) with domain/user/service filters for Web Terminal integration.
+- [x] **T6.4** Implement System Status, Traffic Summary (`pflogsumm`), and Real-Time Log Streaming (`SSE /api/v1/system/logs/stream`) with domain/user/service filters for Web Terminal integration.
   - *Acceptance:* Web Terminal receives live filtered mail logs and service health metrics with minimal CPU overhead.
 
 ### Phase 7 — Hardening, Integration Tests & Production Docs
@@ -153,3 +153,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | 2026-12-28 | Completed Phase 3 (`T3.1`–`T3.5`): implemented Domain CRUD with safe delete protection, DMS Rspamd DKIM generate/rotate + `.public.txt` parser, full DNS record generator & live DNS verifier, and MTA-STS / Mozilla Autoconfig / Microsoft Autodiscover / Apple `.mobileconfig` endpoints; all `-race` tests pass. | Start Phase 4 (`T4.1`–`T4.5`): Mailboxes, quotas, restrictions, aliases/forwarders, catch-all, send-as, and SMTP relays. |
 | 2026-12-28 | Completed Phase 4 (`T4.1`–`T4.5`): implemented Mailbox CRUD + live `doveadm quota get`, quota set/del, mailbox expunge, send/receive restrictions, aliases/forwarders, catch-all, regexp aliases, authorized send-as, and external SMTP relay endpoints; all `-race` tests pass. | Start Phase 5 (`T5.1`–`T5.4`): Sieve auto-responder (vacation), custom/global filters, shared mailboxes, and master accounts. |
 | 2026-12-29 | Completed Phase 5 (`T5.1`–`T5.4`): built Sieve vacation/auto-responder generator & parser (with optional forward+keep-copy), `sievec` pre-validation, custom & global (`before`/`after`) Sieve endpoints, shared mailboxes (`setup share`), and Dovecot master accounts (`setup dovecot-master`); all `-race` tests pass. | Start Phase 6 (`T6.1`–`T6.4`): Roundcube plugins + SSO token, Postfix queue API, Fail2ban API, traffic summary, and live SSE log streaming. |
+| 2026-12-29 | Completed Phase 6 (`T6.1`–`T6.4`): wired Roundcube API-backed `password` plugin & webmail SSO token endpoint, Postfix `postqueue -j`/flush/delete API, Fail2ban status/ban/unban/ignore/consider API, system status, `pflogsumm` summary, and filtered SSE live log streaming; all `-race` tests & Compose validation pass. | Start Phase 7 (`T7.1`–`T7.3`): End-to-end integration tests, backup/restore scripts, and `DEPLOYMENT_GUIDE.md`. |

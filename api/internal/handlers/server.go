@@ -77,11 +77,15 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 			r.Put("/mailboxes/{email}/autoresponder", s.handleUpdateAutoResponder)
 			r.Get("/mailboxes/{email}/sieve", s.handleGetMailboxSieve)
 			r.Put("/mailboxes/{email}/sieve", s.handleUpdateMailboxSieve)
+			r.Post("/webmail/sso-token", s.handleWebmailSSOToken)
 
 			// Superadmin / Domain Admin endpoints
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSuperAdmin, auth.RoleDomainAdmin))
+				r.Get("/system/status", s.handleSystemStatus)
 				r.Get("/system/services", s.handleSystemServices)
+				r.Get("/system/summary", s.handleSystemSummary)
+				r.Get("/system/logs/stream", s.handleStreamLogs)
 
 				// Domains, DNS & DKIM
 				r.Get("/domains", s.handleListDomains)
@@ -132,6 +136,17 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Get("/dovecot-masters", s.handleListMasters)
 				r.Post("/dovecot-masters", s.handleAddMaster)
 				r.Delete("/dovecot-masters/{username}", s.handleDeleteMaster)
+
+				// Postfix Queue & Fail2ban
+				r.Get("/queue", s.handleListQueue)
+				r.Post("/queue/flush", s.handleFlushQueue)
+				r.Delete("/queue/{id}", s.handleDeleteQueueItem)
+				r.Get("/fail2ban", s.handleFail2banStatus)
+				r.Post("/fail2ban/ban", s.handleFail2banAction("ban"))
+				r.Post("/fail2ban/unban", s.handleFail2banAction("unban"))
+				r.Post("/fail2ban/ignore", s.handleFail2banAction("ignore"))
+				r.Post("/fail2ban/consider", s.handleFail2banAction("consider"))
+
 				r.Get("/audit-logs", s.handleAuditLogs)
 			})
 		})

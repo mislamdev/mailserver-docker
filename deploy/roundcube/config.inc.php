@@ -46,3 +46,16 @@ $config['drafts_mbox'] = 'Drafts';
 $config['junk_mbox'] = 'Junk';
 $config['sent_mbox'] = 'Sent';
 $config['trash_mbox'] = 'Trash';
+
+// Password plugin (calls Mail Control API over internal Docker network)
+$config['password_minimum_length'] = 8;
+$config['password_confirm_current'] = true;
+$config['password_require_nonalpha'] = false;
+$config['password_driver'] = 'httpapi';
+$config['password_httpapi_url'] = 'http://api:8080/api/v1/mailboxes/%u/password';
+$config['password_httpapi_method'] = 'PATCH';
+$config['password_httpapi_headers'] = [
+    'Content-Type: application/json',
+    'X-API-Key: ' . (getenv('API_ADMIN_KEY') ?: ''),
+];
+$config['password_httpapi_body'] = json_encode(['password' => '%p']);
