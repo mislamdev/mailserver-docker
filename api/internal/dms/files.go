@@ -225,3 +225,98 @@ func (c *ConfigFiles) ListQuotas() (map[string]string, error) {
 	}
 	return out, nil
 }
+
+// ListRestrictedEmails reads postfix-send-access.cf or postfix-receive-access.cf
+// (`email REJECT`) into a lowercase set.
+func (c *ConfigFiles) ListRestrictedEmails(filename string) (map[string]bool, error) {
+	lines, err := c.ReadLines(filename)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]bool, len(lines))
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && strings.EqualFold(fields[1], "REJECT") {
+			out[strings.ToLower(fields[0])] = true
+		}
+	}
+	return out, nil
+}
+
+// SenderMapping represents one entry in postfix-senders.cf (`sender login`).
+type SenderMapping struct {
+	Sender string `json:"sender"`
+	Login  string `json:"login"`
+}
+
+// ListSenders parses postfix-senders.cf.
+func (c *ConfigFiles) ListSenders() ([]SenderMapping, error) {
+	lines, err := c.ReadLines("postfix-senders.cf")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SenderMapping, 0, len(lines))
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		out = append(out, SenderMapping{
+			Sender: strings.ToLower(fields[0]),
+			Login:  strings.ToLower(fields[1]),
+		})
+	}
+	return out, nil
+}
+
+// RegexpAlias represents one PCRE rule in postfix-regexp.cf (`/pattern/ destination`).
+type RegexpAlias struct {
+	Pattern     string `json:"pattern"`
+	Destination string `json:"destination"`
+}
+
+// ListRegexpAliases parses postfix-regexp.cf.
+func (c *ConfigFiles) ListRegexpAliases() ([]RegexpAlias, error) {
+	lines, err := c.ReadLines("postfix-regexp.cf")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RegexpAlias, 0, len(lines))
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		out = append(out, RegexpAlias{
+			Pattern:     fields[0],
+			Destination: strings.Join(fields[1:], ","),
+		})
+	}
+	return out, nil
+}
+
+// RelayEntry represents one entry in postfix-relaymap.cf (`@domain [host]:port`).
+type RelayEntry struct {
+	Domain string `json:"domain"`
+	Target string `json:"target"`
+}
+
+// ListRelays parses postfix-relaymap.cf.
+func (c *ConfigFiles) ListRelays() ([]RelayEntry, error) {
+	lines, err := c.ReadLines("postfix-relaymap.cf")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]RelayEntry, 0, len(lines))
+	for _, line := range lines {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		out = append(out, RelayEntry{
+			Domain: strings.TrimPrefix(strings.ToLower(fields[0]), "@"),
+			Target: fields[1],
+		})
+	}
+	return out, nil
+}

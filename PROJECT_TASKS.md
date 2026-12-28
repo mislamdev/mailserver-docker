@@ -9,10 +9,10 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 4 — Mailboxes, Quotas, Aliases, Forwarders & Relays |
-| **Active Task** | `T4.1` — Implement Mailbox CRUD with live quota stats |
-| **Last Completed Task** | `T3.5` — Phase 3 complete (Domains CRUD, DKIM generate/rotate, DNS generator & live verifier, MTA-STS & Client Autoconfig) |
-| **Overall Progress** | `17 / 34` tasks completed (`50%`) |
+| **Current Phase** | Phase 5 — Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes |
+| **Active Task** | `T5.1` — Build Sieve Auto-Responder (Vacation / Out-of-Office) module |
+| **Last Completed Task** | `T4.5` — Phase 4 complete (Mailboxes, quotas/expunge, restrictions, aliases/forwarders, catch-all, regexp, send-as, relays) |
+| **Overall Progress** | `22 / 34` tasks completed (`65%`) |
 | **Blockers** | Local Docker daemon stopped (`T1.5` live container smoke test pending daemon startup) |
 
 ### Phase Progress Summary
@@ -23,8 +23,8 @@
 | **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | In Progress (4/5 done, live test pending daemon) | 4 / 5 |
 | **Phase 2** | Core API Service & Safe DMS Bridge | Completed | 5 / 5 |
 | **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Completed | 5 / 5 |
-| **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Next | 0 / 5 |
-| **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Not Started | 0 / 4 |
+| **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Completed | 5 / 5 |
+| **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Next | 0 / 4 |
 | **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Not Started | 0 / 4 |
 | **Phase 7** | Hardening, Integration Tests & Production Docs | Not Started | 0 / 3 |
 
@@ -101,15 +101,15 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
   - *Acceptance:* Valid XML/mobileconfig generated dynamically per domain/account.
 
 ### Phase 4 — Mailboxes, Quotas, Aliases, Forwarders & Relays
-- [ ] **T4.1** Implement Mailbox CRUD (`GET/POST/DELETE /mailboxes`, `PATCH /mailboxes/{email}/password`) with SHA512-CRYPT hashing and live `doveadm quota get` usage stats.
+- [x] **T4.1** Implement Mailbox CRUD (`GET/POST/DELETE /mailboxes`, `PATCH /mailboxes/{email}/password`) with SHA512-CRYPT hashing and live `doveadm quota get` usage stats.
   - *Acceptance:* Newly created mailbox can authenticate via IMAP/SMTP within 3 seconds (via `changedetector`).
-- [ ] **T4.2** Implement Quota Management (`PUT /mailboxes/{email}/quota`) and Mailbox Expunge/Cleanup endpoint.
+- [x] **T4.2** Implement Quota Management (`PUT /mailboxes/{email}/quota`) and Mailbox Expunge/Cleanup endpoint.
   - *Acceptance:* Quotas persist in `dovecot-quotas.cf` and reflect immediately in `doveadm quota get`.
-- [ ] **T4.3** Implement Account Access Restrictions (`GET/PUT /mailboxes/{email}/restrictions`) wrapping `setup email restrict` for suspending `send` and/or `receive`.
+- [x] **T4.3** Implement Account Access Restrictions (`GET/PUT /mailboxes/{email}/restrictions`) wrapping `setup email restrict` for suspending `send` and/or `receive`.
   - *Acceptance:* Restricted account is blocked from sending or receiving as configured.
-- [ ] **T4.4** Implement Aliases, Multi-Recipient Forwarders, Catch-All, Regex Aliases, and Authorized Send-As (`postfix-virtual.cf`, `postfix-regexp.cf`, `postfix-senders.cf`).
+- [x] **T4.4** Implement Aliases, Multi-Recipient Forwarders, Catch-All, Regex Aliases, and Authorized Send-As (`postfix-virtual.cf`, `postfix-regexp.cf`, `postfix-senders.cf`).
   - *Acceptance:* Single/multi forwarding, catch-all (preserving real mailboxes), and send-as work end-to-end.
-- [ ] **T4.5** Implement External SMTP Relay Host management (`GET/POST/DELETE /relays`) wrapping `setup relay`.
+- [x] **T4.5** Implement External SMTP Relay Host management (`GET/POST/DELETE /relays`) wrapping `setup relay`.
   - *Acceptance:* Per-domain relay host + SASL credentials written and hot-reloaded by Postfix.
 
 ### Phase 5 — Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes
@@ -151,3 +151,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | 2026-12-28 | Implemented Phase 1 (`T1.1`–`T1.4` done, `T1.5` config ready): created `deploy/.env.example`, `deploy/compose.yaml`, `deploy/roundcube/config.inc.php`, `deploy/caddy/Caddyfile`, and `deploy/1panel/README.md`; validated all Compose profiles with `docker compose config`. | Run live Docker smoke test (`T1.5`) when Docker daemon is running, or proceed to Phase 2 (`T2.1`: Go API scaffold). |
 | 2026-12-28 | Completed Phase 2 (`T2.1`–`T2.5`): built lightweight Go API (`api/`), SQLite store (`modernc.org/sqlite`), API Key + HS256 JWT + RBAC + Rate Limit + Audit middleware, atomic DMS config manager with lockfile & validators, and stdlib Docker Engine Exec bridge; all `-race` unit tests pass and activated `api` in `deploy/compose.yaml`. | Start Phase 3 (`T3.1`–`T3.5`): Domains CRUD, DKIM generation/rotation, DNS record generator & live verifier, MTA-STS/Autoconfig. |
 | 2026-12-28 | Completed Phase 3 (`T3.1`–`T3.5`): implemented Domain CRUD with safe delete protection, DMS Rspamd DKIM generate/rotate + `.public.txt` parser, full DNS record generator & live DNS verifier, and MTA-STS / Mozilla Autoconfig / Microsoft Autodiscover / Apple `.mobileconfig` endpoints; all `-race` tests pass. | Start Phase 4 (`T4.1`–`T4.5`): Mailboxes, quotas, restrictions, aliases/forwarders, catch-all, send-as, and SMTP relays. |
+| 2026-12-28 | Completed Phase 4 (`T4.1`–`T4.5`): implemented Mailbox CRUD + live `doveadm quota get`, quota set/del, mailbox expunge, send/receive restrictions, aliases/forwarders, catch-all, regexp aliases, authorized send-as, and external SMTP relay endpoints; all `-race` tests pass. | Start Phase 5 (`T5.1`–`T5.4`): Sieve auto-responder (vacation), custom/global filters, shared mailboxes, and master accounts. |

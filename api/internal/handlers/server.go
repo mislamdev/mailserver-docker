@@ -69,6 +69,11 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 			r.Use(authenticator.Authenticate)
 			r.Use(auth.AuditMiddleware(st))
 
+			// Any authenticated user (RBAC enforced per-email inside handlers)
+			r.Get("/mailboxes/{email}", s.handleGetMailbox)
+			r.Patch("/mailboxes/{email}/password", s.handleUpdateMailboxPassword)
+			r.Get("/mailboxes/{email}/mobileconfig", s.handleAppleMobileConfig)
+
 			// Superadmin / Domain Admin endpoints
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSuperAdmin, auth.RoleDomainAdmin))
@@ -81,7 +86,25 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Post("/domains/{domain}/dns/verify", s.handleVerifyDomainDNS)
 				r.Post("/domains/{domain}/dkim/generate", s.handleGenerateDKIM)
 				r.Post("/domains/{domain}/dkim/rotate", s.handleRotateDKIM)
-				r.Get("/mailboxes/{email}/mobileconfig", s.handleAppleMobileConfig)
+
+				// Mailboxes, Quotas & Restrictions
+				r.Get("/mailboxes", s.handleListMailboxes)
+				r.Post("/mailboxes", s.handleCreateMailbox)
+				r.Delete("/mailboxes/{email}", s.handleDeleteMailbox)
+				r.Put("/mailboxes/{email}/quota", s.handleSetMailboxQuota)
+				r.Post("/mailboxes/{email}/expunge", s.handleExpungeMailbox)
+				r.Get("/mailboxes/{email}/restrictions", s.handleGetMailboxRestrictions)
+				r.Put("/mailboxes/{email}/restrictions", s.handleUpdateMailboxRestrictions)
+
+				// Aliases, Forwarders, Catch-All & Authorized Send-As
+				r.Get("/aliases", s.handleListAliases)
+				r.Post("/aliases", s.handleCreateAlias)
+				r.Delete("/aliases", s.handleDeleteAlias)
+				r.Put("/domains/{domain}/catchall", s.handleSetCatchAll)
+				r.Delete("/domains/{domain}/catchall", s.handleDeleteCatchAll)
+				r.Get("/senders", s.handleListSenders)
+				r.Post("/senders", s.handleAddSender)
+				r.Delete("/senders", s.handleDeleteSender)
 			})
 
 			// Superadmin-only endpoints
@@ -90,6 +113,11 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Post("/domains", s.handleCreateDomain)
 				r.Patch("/domains/{domain}", s.handleUpdateDomain)
 				r.Delete("/domains/{domain}", s.handleDeleteDomain)
+				r.Get("/aliases/regexp", s.handleListRegexpAliases)
+				r.Post("/aliases/regexp", s.handleAddRegexpAlias)
+				r.Get("/relays", s.handleListRelays)
+				r.Post("/relays", s.handleAddRelay)
+				r.Delete("/relays/{domain}", s.handleDeleteRelay)
 				r.Get("/audit-logs", s.handleAuditLogs)
 			})
 		})
