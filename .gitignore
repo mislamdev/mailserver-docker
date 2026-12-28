@@ -1,0 +1,5 @@
+# Cloned upstream repository
+docker-mailserver/
+
+# macOS
+.DS_Store
