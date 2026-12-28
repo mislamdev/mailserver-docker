@@ -1,0 +1,149 @@
+# Mail Server Wrapper API & Webmail — Project Task Tracker
+
+> **Purpose:** Maintainable, resumable task list for building the `docker-mailserver` Control API, DNS Manager, Hosting Email Features, and Roundcube Webmail integration.  
+> **Reference Plan:** [`ARCHITECTURE_PLAN.md`](file:///Users/mislam/Projects/Aziz%20Vai%20Projects/Mail-Server-Docker/ARCHITECTURE_PLAN.md) | [`PROJECT_STRUCTURE.md`](file:///Users/mislam/Projects/Aziz%20Vai%20Projects/Mail-Server-Docker/PROJECT_STRUCTURE.md)
+
+---
+
+## Status Dashboard
+
+| Field | Value |
+| :--- | :--- |
+| **Current Phase** | Phase 0 — Architecture Sign-Off & Decisions |
+| **Active Task** | `T0.1` — Confirm tech stack & deployment decisions |
+| **Last Completed Task** | Planning & documentation (`ARCHITECTURE_PLAN.md`, `PROJECT_TASKS.md`) |
+| **Overall Progress** | `0 / 34` tasks completed (`0%`) |
+| **Blockers** | Awaiting user confirmation on Phase 0 Decision Log before starting implementation |
+
+### Phase Progress Summary
+
+| Phase | Name | Status | Completed |
+| :--- | :--- | :--- | :--- |
+| **Phase 0** | Architecture Sign-Off & Decisions | In Progress | 0 / 3 |
+| **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | Not Started | 0 / 5 |
+| **Phase 2** | Core API Service & Safe DMS Bridge | Not Started | 0 / 5 |
+| **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Not Started | 0 / 5 |
+| **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Not Started | 0 / 5 |
+| **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Not Started | 0 / 4 |
+| **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Not Started | 0 / 4 |
+| **Phase 7** | Hardening, Integration Tests & Production Docs | Not Started | 0 / 3 |
+
+---
+
+## Resume Protocol (How to Resume After an Interruption)
+
+1. Read the **Status Dashboard** above to identify the **Active Task** and any **Blockers**.
+2. Check the **Decision Log** below to verify locked architectural choices.
+3. Locate the first unchecked `[ ]` or in-progress `[/]` task in the **Task Breakdown**.
+4. Verify workspace state (`git status`, `git log -n 5`) before making edits.
+5. Update task checkboxes (`[ ]` → `[/]` → `[x]`), the **Status Dashboard**, and the **Session Log** as each task finishes, then commit incrementally.
+
+---
+
+## Decision Log (Confirm in Phase 0)
+
+| ID | Decision | Recommended Default | Status | Chosen Value |
+| :--- | :--- | :--- | :--- | :--- |
+| `D1` | API Wrapper Language | **Go** (`net/http` + `chi` + SQLite — ~15 MB RAM, static binary) | Pending | _TBD (Go / Node.js TS / Python FastAPI)_ |
+| `D2` | Reverse Proxy & TLS | **Caddy** (auto Let's Encrypt + easy cert mount to DMS) | Pending | _TBD (Caddy / Nginx / Traefik / External)_ |
+| `D3` | Roundcube Database | **SQLite** (lightweight, zero extra container; Postgres for high scale) | Pending | _TBD (SQLite / PostgreSQL / MariaDB)_ |
+| `D4` | API Authentication | **API Key + JWT (RBAC)** for Web Terminal & Admin UI | Pending | _TBD_ |
+| `D5` | Primary Mail FQDN & Environment | Local test domain first (`mail.example.test`), prod via `.env` | Pending | _TBD_ |
+
+---
+
+## Task Breakdown
+
+Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped / Deferred
+
+### Phase 0 — Architecture Sign-Off & Decisions
+- [ ] **T0.1** Confirm Decision Log (`D1`–`D5`) with the user.
+  - *Acceptance:* All 5 decisions have a confirmed value in the Decision Log.
+- [ ] **T0.2** Finalize OpenAPI 3.1 contract (`api/openapi/openapi.yaml`) for Web Terminal integration.
+  - *Acceptance:* All endpoints, request/response schemas, and error codes defined and validated.
+- [ ] **T0.3** Commit finalized plan and contract to Git.
+  - *Acceptance:* Clean working tree with updated docs and OpenAPI spec.
+
+### Phase 1 — Unified Docker Stack Foundation
+- [ ] **T1.1** Create `deploy/.env.example` with all required `DMS_*`, API, Roundcube, and TLS variables.
+  - *Acceptance:* Every variable documented with safe defaults; no hardcoded secrets.
+- [ ] **T1.2** Create `deploy/compose.yaml` integrating `docker-mailserver`, `docker-socket-proxy` (scoped to `CONTAINERS=1`, `EXEC=1`), `roundcube`, `api`, and reverse proxy on isolated `mail-internal` network.
+  - *Acceptance:* `docker compose config` validates cleanly; healthchecks and resource limits defined for all services.
+- [ ] **T1.3** Configure DMS environment for hosting features (`DMS_ENABLE_RSPAMD=1`, `DMS_ENABLE_MANAGESIEVE=1`, `DMS_ENABLE_QUOTAS=1`, `DMS_ENABLE_SHARED_MAILBOXES=1`, `DMS_ENABLE_FAIL2BAN=1`, `DMS_ENABLE_MTA_STS=1`, `DMS_SPOOF_PROTECTION=1`, `DMS_RSPAMD_LEARN=1`).
+  - *Acceptance:* DMS boots cleanly and `dms-healthcheck` exits `0`.
+- [ ] **T1.4** Configure reverse proxy (`deploy/caddy/Caddyfile` or chosen proxy) for `api.*`, `webmail.*`, `autoconfig.*`, `autodiscover.*`, and `mta-sts.*` + TLS cert sharing to DMS.
+  - *Acceptance:* HTTPS routing works and DMS loads certificates without error.
+- [ ] **T1.5** Verify base Roundcube container connects to DMS IMAP (143/993), SMTP (587), and ManageSieve (4190).
+  - *Acceptance:* Test mailbox can log in to Roundcube, send, and receive mail.
+
+### Phase 2 — Core API Service & Safe DMS Bridge
+- [ ] **T2.1** Scaffold `api/` project structure, configuration loader, structured JSON logging, and `/api/v1/health` endpoint.
+  - *Acceptance:* Multi-stage `api/Dockerfile` builds a minimal non-root image (< 30 MB RAM idle).
+- [ ] **T2.2** Implement SQLite persistence layer (`internal/store`) for domain metadata, API keys/users, and immutable audit logs.
+  - *Acceptance:* Auto-migrations run cleanly on startup; unit tests pass.
+- [ ] **T2.3** Implement authentication & RBAC middleware (`superadmin`, `domain_admin`, `mailbox_user`) + rate limiting + audit logging middleware.
+  - *Acceptance:* Unauthorized requests return `401/403`; mutating calls write audit records.
+- [ ] **T2.4** Build safe DMS Config File Manager (`internal/dms/files`) with atomic write-and-rename, DMS lockfile coordination, and strict RFC 5322/1035 input validation.
+  - *Acceptance:* Concurrent writes never corrupt `postfix-accounts.cf` or `postfix-virtual.cf`.
+- [ ] **T2.5** Build scoped DMS Exec Client (`internal/dms/exec`) talking to `docker-socket-proxy` using parameterized args (no shell interpolation) for `setup`, `doveadm`, `postqueue`, `postsuper`, `supervisorctl`, and `dms-healthcheck`.
+  - *Acceptance:* Commands execute cleanly with timeout handling and structured stdout/stderr parsing.
+
+### Phase 3 — Domains, DKIM, DNS Generator & Live Verifier
+- [ ] **T3.1** Implement Domain CRUD endpoints (`GET/POST/DELETE /api/v1/domains`) with domain-level limits (max mailboxes, max aliases, default quota) and safe delete protection.
+  - *Acceptance:* Domains created/listed/deleted cleanly; active domains protected unless `?force=true`.
+- [ ] **T3.2** Implement DKIM key generation & rotation (`POST /domains/{domain}/dkim/generate` and `/rotate`) via `setup config dkim` (RSA 2048/4096 & Ed25519) and parse generated `.public.txt`.
+  - *Acceptance:* Key files created in `/tmp/docker-mailserver/rspamd/dkim/` and DNS TXT record returned cleanly.
+- [ ] **T3.3** Implement DNS Record Generator (`GET /domains/{domain}/dns`) returning exact A/AAAA, MX, PTR, SPF, DKIM, DMARC, MTA-STS, TLS-RPT, and Autoconfig/Autodiscover records.
+  - *Acceptance:* Output includes host, type, priority, value, TTL, and copy-ready zone format.
+- [ ] **T3.4** Implement Live DNS Verifier (`POST /domains/{domain}/dns/verify`) checking live DNS against expected values with `PASS / WARN / MISSING / MISMATCH` status and actionable fix hints.
+  - *Acceptance:* Accurately detects missing/mismatched MX, SPF, DKIM, DMARC, and PTR records.
+- [ ] **T3.5** Implement MTA-STS policy endpoint (`/.well-known/mta-sts.txt`) and Mail Client Autoconfig/Autodiscover endpoints (`autoconfig.xml`, `autodiscover.xml`, Apple `.mobileconfig`).
+  - *Acceptance:* Valid XML/mobileconfig generated dynamically per domain/account.
+
+### Phase 4 — Mailboxes, Quotas, Aliases, Forwarders & Relays
+- [ ] **T4.1** Implement Mailbox CRUD (`GET/POST/DELETE /mailboxes`, `PATCH /mailboxes/{email}/password`) with SHA512-CRYPT hashing and live `doveadm quota get` usage stats.
+  - *Acceptance:* Newly created mailbox can authenticate via IMAP/SMTP within 3 seconds (via `changedetector`).
+- [ ] **T4.2** Implement Quota Management (`PUT /mailboxes/{email}/quota`) and Mailbox Expunge/Cleanup endpoint.
+  - *Acceptance:* Quotas persist in `dovecot-quotas.cf` and reflect immediately in `doveadm quota get`.
+- [ ] **T4.3** Implement Account Access Restrictions (`GET/PUT /mailboxes/{email}/restrictions`) wrapping `setup email restrict` for suspending `send` and/or `receive`.
+  - *Acceptance:* Restricted account is blocked from sending or receiving as configured.
+- [ ] **T4.4** Implement Aliases, Multi-Recipient Forwarders, Catch-All, Regex Aliases, and Authorized Send-As (`postfix-virtual.cf`, `postfix-regexp.cf`, `postfix-senders.cf`).
+  - *Acceptance:* Single/multi forwarding, catch-all (preserving real mailboxes), and send-as work end-to-end.
+- [ ] **T4.5** Implement External SMTP Relay Host management (`GET/POST/DELETE /relays`) wrapping `setup relay`.
+  - *Acceptance:* Per-domain relay host + SASL credentials written and hot-reloaded by Postfix.
+
+### Phase 5 — Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes
+- [ ] **T5.1** Build Sieve Auto-Responder (Vacation / Out-of-Office) module (`GET/PUT /mailboxes/{email}/autoresponder`) supporting enable/disable, start/end dates, subject, body, and reply interval (`:days`).
+  - *Acceptance:* Generates valid Sieve script, validates with `sievec`, and triggers automatic reply on incoming test mail.
+- [ ] **T5.2** Build Custom & Global Sieve Filter endpoints (`GET/PUT /mailboxes/{email}/sieve`, `GET/PUT /sieve/global/{before|after}`) including "Forward + Keep Local Copy" (`redirect :copy`).
+  - *Acceptance:* Invalid Sieve syntax is rejected with `400` and compiler error before touching active scripts.
+- [ ] **T5.3** Implement Shared Mailboxes API (`GET/POST/DELETE /shares`) wrapping `setup share` (`dovecot-shares.cf`).
+  - *Acceptance:* Shared folder appears in recipient's IMAP/Roundcube namespace with configured ACL rights.
+- [ ] **T5.4** Implement Dovecot Master Accounts & External Mail Fetching (`fetchmail` / `getmail` config endpoints, optional).
+  - *Acceptance:* Master account CRUD works via `setup dovecot-master`.
+
+### Phase 6 — Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming
+- [ ] **T6.1** Configure Roundcube plugins (`managesieve`, `markasjunk`, `archive`, `zipdownload`, and API-backed `password` plugin) + optional SSO launch token endpoint (`POST /webmail/sso-token`).
+  - *Acceptance:* Users can change password, edit vacation/filters, and train Rspamd Junk directly from Roundcube.
+- [ ] **T6.2** Implement Postfix Mail Queue API (`GET /queue` via `postqueue -j`, `POST /queue/flush`, `DELETE /queue/{id}`).
+  - *Acceptance:* Deferred/active queue entries returned as structured JSON and manageable from Web Terminal.
+- [ ] **T6.3** Implement Fail2ban API (`GET /fail2ban`, `POST /fail2ban/ban`, `/unban`, `/ignore`) wrapping `setup fail2ban`.
+  - *Acceptance:* Banned IPs listed, banned, and unbanned cleanly.
+- [ ] **T6.4** Implement System Status, Traffic Summary (`pflogsumm`), and Real-Time Log Streaming (`WS / SSE /api/v1/system/logs/stream`) with domain/user/service filters for Web Terminal integration.
+  - *Acceptance:* Web Terminal receives live filtered mail logs and service health metrics with minimal CPU overhead.
+
+### Phase 7 — Hardening, Integration Tests & Production Docs
+- [ ] **T7.1** Write end-to-end integration test suite covering full lifecycle (domain → DKIM → mailbox → forwarder → auto-responder → SMTP/IMAP delivery → Roundcube login → cleanup).
+  - *Acceptance:* All automated tests pass against the live Docker Compose stack.
+- [ ] **T7.2** Create backup & restore scripts (`deploy/scripts/backup.sh`, `restore.sh`) for mail data, configs, state, Roundcube, and API SQLite DB.
+  - *Acceptance:* Backup archive created cleanly and verified restorable.
+- [ ] **T7.3** Write `DEPLOYMENT_GUIDE.md` (production VPS setup, firewall ports, DNS checklist, Web Terminal integration examples with `curl`/JS).
+  - *Acceptance:* A fresh server can be deployed from scratch following the guide.
+
+---
+
+## Session Log
+
+| Date | Summary | Next Step |
+| :--- | :--- | :--- |
+| 2026-12-28 | Cloned `docker-mailserver` (v18.1.1 / `d7188426`), documented repo in `PROJECT_STRUCTURE.md`, initialized Git repo (`47f5df8`), and created `ARCHITECTURE_PLAN.md` + `PROJECT_TASKS.md`. | Confirm Phase 0 Decision Log (`D1`–`D5`) before starting Phase 1. |
