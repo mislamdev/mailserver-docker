@@ -310,6 +310,40 @@ func (s *Store) DeleteDomain(ctx context.Context, domain string) error {
 	return nil
 }
 
+// UpdateDomain updates mutable domain settings (limits, quota, active flag, DKIM selector).
+func (s *Store) UpdateDomain(ctx context.Context, d DomainRecord) (*DomainRecord, error) {
+	existing, err := s.GetDomain(ctx, d.Domain)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	activeInt := 0
+	if d.Active {
+		activeInt = 1
+	}
+	if d.DefaultQuota == "" {
+		d.DefaultQuota = existing.DefaultQuota
+	}
+	if d.DKIMSelector == "" {
+		d.DKIMSelector = existing.DKIMSelector
+	}
+	_, err = s.db.ExecContext(
+		ctx,
+		`UPDATE domains
+		 SET active = ?, max_mailboxes = ?, max_aliases = ?, default_quota = ?, dkim_selector = ?, updated_at = ?
+		 WHERE domain = ?`,
+		activeInt, d.MaxMailboxes, d.MaxAliases, d.DefaultQuota, d.DKIMSelector,
+		now.Format(time.RFC3339), existing.Domain,
+	)
+	if err != nil {
+		return nil, err
+	}
+	d.Domain = existing.Domain
+	d.CreatedAt = existing.CreatedAt
+	d.UpdatedAt = now
+	return &d, nil
+}
+
 // InsertAuditLog records an audit log entry.
 func (s *Store) InsertAuditLog(ctx context.Context, entry AuditEntry) error {
 	now := time.Now().UTC()

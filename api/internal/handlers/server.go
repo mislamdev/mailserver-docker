@@ -14,27 +14,30 @@ import (
 	"mail-control-api/internal/auth"
 	"mail-control-api/internal/config"
 	"mail-control-api/internal/dms"
+	"mail-control-api/internal/dns"
 	"mail-control-api/internal/store"
 )
 
 // Server wires all HTTP handlers and core dependencies.
 type Server struct {
-	Cfg    *config.Config
-	Logger *slog.Logger
-	Store  *store.Store
-	Files  *dms.ConfigFiles
-	Exec   *dms.ExecClient
-	Router chi.Router
+	Cfg      *config.Config
+	Logger   *slog.Logger
+	Store    *store.Store
+	Files    *dms.ConfigFiles
+	Exec     *dms.ExecClient
+	Resolver dns.Resolver
+	Router   chi.Router
 }
 
-// NewServer initializes the router, middleware stack, and Phase 2 base routes.
+// NewServer initializes the router, middleware stack, and registered routes.
 func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *dms.ConfigFiles, execClient *dms.ExecClient) *Server {
 	s := &Server{
-		Cfg:    cfg,
-		Logger: logger,
-		Store:  st,
-		Files:  files,
-		Exec:   execClient,
+		Cfg:      cfg,
+		Logger:   logger,
+		Store:    st,
+		Files:    files,
+		Exec:     execClient,
+		Resolver: dns.DefaultResolver(),
 	}
 
 	r := chi.NewRouter()
@@ -50,6 +53,12 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 		Store:       st,
 	}
 
+	// Public well-known endpoints for MTA-STS & Mail Client Autoconfig/Autodiscover
+	r.Get("/.well-known/mta-sts.txt", s.handleMTASTS)
+	r.Get("/.well-known/autoconfig/mail/config-v1.1.xml", s.handleMozillaAutoconfig)
+	r.Get("/autodiscover/autodiscover.xml", s.handleMicrosoftAutodiscover)
+	r.Post("/autodiscover/autodiscover.xml", s.handleMicrosoftAutodiscover)
+
 	r.Route("/api/v1", func(r chi.Router) {
 		// Public endpoints
 		r.Get("/health", s.handleHealth)
@@ -64,11 +73,23 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSuperAdmin, auth.RoleDomainAdmin))
 				r.Get("/system/services", s.handleSystemServices)
+
+				// Domains, DNS & DKIM
+				r.Get("/domains", s.handleListDomains)
+				r.Get("/domains/{domain}", s.handleGetDomain)
+				r.Get("/domains/{domain}/dns", s.handleGetDomainDNS)
+				r.Post("/domains/{domain}/dns/verify", s.handleVerifyDomainDNS)
+				r.Post("/domains/{domain}/dkim/generate", s.handleGenerateDKIM)
+				r.Post("/domains/{domain}/dkim/rotate", s.handleRotateDKIM)
+				r.Get("/mailboxes/{email}/mobileconfig", s.handleAppleMobileConfig)
 			})
 
 			// Superadmin-only endpoints
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireRoles(auth.RoleSuperAdmin))
+				r.Post("/domains", s.handleCreateDomain)
+				r.Patch("/domains/{domain}", s.handleUpdateDomain)
+				r.Delete("/domains/{domain}", s.handleDeleteDomain)
 				r.Get("/audit-logs", s.handleAuditLogs)
 			})
 		})

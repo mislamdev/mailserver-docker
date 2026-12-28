@@ -9,10 +9,10 @@
 
 | Field | Value |
 | :--- | :--- |
-| **Current Phase** | Phase 3 — Domains, DKIM, DNS Generator & Live Verifier |
-| **Active Task** | `T3.1` — Implement Domain CRUD endpoints |
-| **Last Completed Task** | `T2.5` — Phase 2 complete (Go API, SQLite store, Auth/RBAC/Audit, Atomic DMS config files & Scoped Docker Exec bridge) |
-| **Overall Progress** | `12 / 34` tasks completed (`35%`) |
+| **Current Phase** | Phase 4 — Mailboxes, Quotas, Aliases, Forwarders & Relays |
+| **Active Task** | `T4.1` — Implement Mailbox CRUD with live quota stats |
+| **Last Completed Task** | `T3.5` — Phase 3 complete (Domains CRUD, DKIM generate/rotate, DNS generator & live verifier, MTA-STS & Client Autoconfig) |
+| **Overall Progress** | `17 / 34` tasks completed (`50%`) |
 | **Blockers** | Local Docker daemon stopped (`T1.5` live container smoke test pending daemon startup) |
 
 ### Phase Progress Summary
@@ -22,8 +22,8 @@
 | **Phase 0** | Architecture Sign-Off & Decisions | Completed | 3 / 3 |
 | **Phase 1** | Unified Docker Stack Foundation (DMS + Roundcube + Proxy) | In Progress (4/5 done, live test pending daemon) | 4 / 5 |
 | **Phase 2** | Core API Service & Safe DMS Bridge | Completed | 5 / 5 |
-| **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Next | 0 / 5 |
-| **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Not Started | 0 / 5 |
+| **Phase 3** | Domains, DKIM, DNS Generator & Live Verifier | Completed | 5 / 5 |
+| **Phase 4** | Mailboxes, Quotas, Aliases, Forwarders & Relays | Next | 0 / 5 |
 | **Phase 5** | Auto-Responder (Vacation), Sieve Filters & Shared Mailboxes | Not Started | 0 / 4 |
 | **Phase 6** | Webmail Plugins, Queue, Fail2ban & Web Terminal Streaming | Not Started | 0 / 4 |
 | **Phase 7** | Hardening, Integration Tests & Production Docs | Not Started | 0 / 3 |
@@ -89,15 +89,15 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
   - *Acceptance:* Commands execute cleanly with timeout handling and structured stdout/stderr parsing.
 
 ### Phase 3 — Domains, DKIM, DNS Generator & Live Verifier
-- [ ] **T3.1** Implement Domain CRUD endpoints (`GET/POST/DELETE /api/v1/domains`) with domain-level limits (max mailboxes, max aliases, default quota) and safe delete protection.
+- [x] **T3.1** Implement Domain CRUD endpoints (`GET/POST/DELETE /api/v1/domains`) with domain-level limits (max mailboxes, max aliases, default quota) and safe delete protection.
   - *Acceptance:* Domains created/listed/deleted cleanly; active domains protected unless `?force=true`.
-- [ ] **T3.2** Implement DKIM key generation & rotation (`POST /domains/{domain}/dkim/generate` and `/rotate`) via `setup config dkim` (RSA 2048/4096 & Ed25519) and parse generated `.public.txt`.
+- [x] **T3.2** Implement DKIM key generation & rotation (`POST /domains/{domain}/dkim/generate` and `/rotate`) via `setup config dkim` (RSA 2048/4096 & Ed25519) and parse generated `.public.txt`.
   - *Acceptance:* Key files created in `/tmp/docker-mailserver/rspamd/dkim/` and DNS TXT record returned cleanly.
-- [ ] **T3.3** Implement DNS Record Generator (`GET /domains/{domain}/dns`) returning exact A/AAAA, MX, PTR, SPF, DKIM, DMARC, MTA-STS, TLS-RPT, and Autoconfig/Autodiscover records.
+- [x] **T3.3** Implement DNS Record Generator (`GET /domains/{domain}/dns`) returning exact A/AAAA, MX, PTR, SPF, DKIM, DMARC, MTA-STS, TLS-RPT, and Autoconfig/Autodiscover records.
   - *Acceptance:* Output includes host, type, priority, value, TTL, and copy-ready zone format.
-- [ ] **T3.4** Implement Live DNS Verifier (`POST /domains/{domain}/dns/verify`) checking live DNS against expected values with `PASS / WARN / MISSING / MISMATCH` status and actionable fix hints.
+- [x] **T3.4** Implement Live DNS Verifier (`POST /domains/{domain}/dns/verify`) checking live DNS against expected values with `PASS / WARN / MISSING / MISMATCH` status and actionable fix hints.
   - *Acceptance:* Accurately detects missing/mismatched MX, SPF, DKIM, DMARC, and PTR records.
-- [ ] **T3.5** Implement MTA-STS policy endpoint (`/.well-known/mta-sts.txt`) and Mail Client Autoconfig/Autodiscover endpoints (`autoconfig.xml`, `autodiscover.xml`, Apple `.mobileconfig`).
+- [x] **T3.5** Implement MTA-STS policy endpoint (`/.well-known/mta-sts.txt`) and Mail Client Autoconfig/Autodiscover endpoints (`autoconfig.xml`, `autodiscover.xml`, Apple `.mobileconfig`).
   - *Acceptance:* Valid XML/mobileconfig generated dynamically per domain/account.
 
 ### Phase 4 — Mailboxes, Quotas, Aliases, Forwarders & Relays
@@ -150,3 +150,4 @@ Legend: `[ ]` Not Started | `[/]` In Progress | `[x]` Completed | `[-]` Skipped 
 | 2026-12-28 | Completed Phase 0 (`T0.1`–`T0.3`): locked decisions (`D1`–`D5`) with 1Panel OpenResty proxy & SSL cert mapping (`DMS_SSL_TYPE=manual`) + optional `--profile caddy`, and wrote `api/openapi/openapi.yaml`. | Start Phase 1 (`T1.1`–`T1.5`): Unified Docker Compose stack. |
 | 2026-12-28 | Implemented Phase 1 (`T1.1`–`T1.4` done, `T1.5` config ready): created `deploy/.env.example`, `deploy/compose.yaml`, `deploy/roundcube/config.inc.php`, `deploy/caddy/Caddyfile`, and `deploy/1panel/README.md`; validated all Compose profiles with `docker compose config`. | Run live Docker smoke test (`T1.5`) when Docker daemon is running, or proceed to Phase 2 (`T2.1`: Go API scaffold). |
 | 2026-12-28 | Completed Phase 2 (`T2.1`–`T2.5`): built lightweight Go API (`api/`), SQLite store (`modernc.org/sqlite`), API Key + HS256 JWT + RBAC + Rate Limit + Audit middleware, atomic DMS config manager with lockfile & validators, and stdlib Docker Engine Exec bridge; all `-race` unit tests pass and activated `api` in `deploy/compose.yaml`. | Start Phase 3 (`T3.1`–`T3.5`): Domains CRUD, DKIM generation/rotation, DNS record generator & live verifier, MTA-STS/Autoconfig. |
+| 2026-12-28 | Completed Phase 3 (`T3.1`–`T3.5`): implemented Domain CRUD with safe delete protection, DMS Rspamd DKIM generate/rotate + `.public.txt` parser, full DNS record generator & live DNS verifier, and MTA-STS / Mozilla Autoconfig / Microsoft Autodiscover / Apple `.mobileconfig` endpoints; all `-race` tests pass. | Start Phase 4 (`T4.1`–`T4.5`): Mailboxes, quotas, restrictions, aliases/forwarders, catch-all, send-as, and SMTP relays. |
