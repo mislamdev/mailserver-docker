@@ -100,6 +100,7 @@
     autoresponder: "Auto-Responder & Sieve",
     shares: "Shared Mailboxes",
     security: "Queue & Fail2ban",
+    ssl: "SSL / TLS Certificate",
     access: "Access, 2FA & Tokens",
     logs: "Live Logs & Audit",
   };
@@ -123,6 +124,7 @@
         case "routing": await loadRouting(); break;
         case "shares": await loadShares(); break;
         case "security": await loadSecurity(); break;
+        case "ssl": await loadSSL(); break;
         case "access": await loadAccess(); break;
         case "logs": await loadAudit(); break;
       }
@@ -371,6 +373,40 @@
         </tr>`).join("")
       : `<tr><td colspan="5" class="muted">Mail queue is empty.</td></tr>`;
     $("#f2b-output").textContent = f2b.output || "No Fail2ban output.";
+  }
+
+  // SSL / TLS Certificate Manager
+  async function loadSSL() {
+    const data = await api("GET", "/system/ssl");
+    const pill = $("#ssl-status-pill");
+    if (data.configured && data.key_matches && data.dms_active_tls) {
+      pill.textContent = data.is_self_signed ? "TLS Active (Self-Signed)" : `TLS Active (${data.days_remaining}d left)`;
+      pill.className = "pill " + (data.is_self_signed ? "pill-warn" : "pill-ok");
+    } else if (data.configured) {
+      pill.textContent = "Cert Present — DMS Reload Needed";
+      pill.className = "pill pill-warn";
+    } else {
+      pill.textContent = "Not Configured";
+      pill.className = "pill pill-err";
+    }
+
+    const warn = $("#ssl-warning-banner");
+    if (data.warning) {
+      warn.textContent = data.warning;
+      warn.classList.remove("hidden");
+    } else {
+      warn.classList.add("hidden");
+    }
+
+    $("#ssl-info-tbody").innerHTML = `
+      <tr><th style="width:200px;">Subject (CN)</th><td class="mono">${esc(data.subject || "—")}</td></tr>
+      <tr><th>Issuer</th><td class="mono">${esc(data.issuer || "—")}</td></tr>
+      <tr><th>SAN Domains</th><td class="mono">${esc((data.sans || []).join(", ") || "—")}</td></tr>
+      <tr><th>Expires</th><td class="mono">${data.not_after ? `${esc(new Date(data.not_after).toLocaleString())} (${data.days_remaining} days left)` : "—"}</td></tr>
+      <tr><th>Key Pair Match</th><td>${data.key_matches ? `<span class="pill pill-ok">Valid</span>` : `<span class="pill pill-err">No</span>`}</td></tr>
+      <tr><th>Postfix TLS Level</th><td class="mono">${esc(data.postfix_tls_level || "unknown")}</td></tr>
+      <tr><th>Postfix Chain Files</th><td class="mono">${esc(data.postfix_tls_chain || "—")}</td></tr>
+    `;
   }
 
   // Access, TOTP 2FA, App Users & Special API Tokens
@@ -1042,6 +1078,33 @@
       await api("POST", `/fail2ban/${btn.dataset.f2b}`, { ip });
       toast(`Fail2ban ${btn.dataset.f2b} applied to ${ip}`);
       loadSecurity();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // SSL Upload & Self-Signed Generation
+  $("#ssl-upload-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/system/ssl/upload", {
+        fullchain_pem: $("#ssl-fullchain").value,
+        privkey_pem: $("#ssl-privkey").value,
+      });
+      e.target.reset();
+      toast("SSL certificate saved — DMS will reload TLS automatically");
+      loadSSL();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#ssl-selfsigned-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const extra = $("#ssl-extra-domains").value.split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await api("POST", "/system/ssl/generate-self-signed", {
+        domains: extra,
+        days: Number($("#ssl-days").value || 365),
+      });
+      toast("Self-signed TLS certificate generated");
+      loadSSL();
     } catch (err) { toast(err.message, true); }
   });
 

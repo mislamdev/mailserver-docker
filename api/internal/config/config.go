@@ -14,6 +14,7 @@ type Config struct {
 	DMSFQDN          string
 	DMSConfigDir     string
 	DMSLogsDir       string
+	SSLDir           string
 	DockerHost       string
 	ServerPublicIP   string
 	WebmailURL       string
@@ -37,6 +38,7 @@ func Load() *Config {
 		DMSFQDN:          envOrDefault("DMS_FQDN", "mail.example.test"),
 		DMSConfigDir:     envOrDefault("DMS_CONFIG_DIR", "/tmp/docker-mailserver"),
 		DMSLogsDir:       envOrDefault("DMS_LOGS_DIR", "/var/log/mail"),
+		SSLDir:           envOrDefault("API_SSL_DIR", "/etc/dms/custom-certs"),
 		DockerHost:       envOrDefault("DOCKER_HOST", "tcp://docker-socket-proxy:2375"),
 		ServerPublicIP:   strings.TrimSpace(os.Getenv("SERVER_PUBLIC_IP")),
 		WebmailURL:       strings.TrimRight(envOrDefault("WEBMAIL_URL", "https://webmail.example.test"), "/"),

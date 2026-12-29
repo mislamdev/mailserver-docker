@@ -223,6 +223,7 @@ services:
       - ./docker-data/dms/config:/tmp/docker-mailserver
       - ./docker-data/dms/mail-logs:/var/log/mail:ro
       - ./docker-data/api:/var/lib/mail-api
+      - ${SSL_CERT_DIR:-./docker-data/certs}:/etc/dms/custom-certs
     deploy:
       resources:
         limits:

@@ -155,6 +155,9 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Post("/fail2ban/ignore", s.handleFail2banAction("ignore"))
 				r.Post("/fail2ban/consider", s.handleFail2banAction("consider"))
 
+				r.Get("/system/ssl", s.handleGetSSLStatus)
+				r.Post("/system/ssl/upload", s.handleUploadSSL)
+				r.Post("/system/ssl/generate-self-signed", s.handleGenerateSelfSignedSSL)
 				r.Get("/auth/users", s.handleListAdminUsers)
 				r.Post("/auth/users", s.handleCreateAdminUser)
 				r.Patch("/auth/users/{id}", s.handleUpdateAdminUser)
