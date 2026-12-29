@@ -107,13 +107,16 @@ API_CORS_ORIGINS=https://your-web-terminal-domain.com
 
 ---
 
-## Step 4: Build, Start & Smoke-Test the Stack
+## Step 4: Bootstrap First Account, Start & Smoke-Test the Stack
 
-From `/opt/mailserver/deploy`:
+`docker-mailserver` requires **at least one mail account** on first boot before Dovecot will start (otherwise it waits 120 seconds and exits). Run the bootstrap script once — it creates your initial `postmaster@` account if none exists and brings up the entire stack:
 
 ```bash
-docker compose up -d --build
+cd /opt/mailserver/deploy
+./scripts/bootstrap.sh
 ```
+
+*(Alternatively, if you already started `docker compose up -d`, run `docker exec mailserver setup email add postmaster@yourdomain.com 'StrongPass123!'` during the 120-second startup window.)*
 
 Wait ~30 seconds for `docker-mailserver` to finish first-time initialization, then run the built-in smoke test:
 

@@ -104,6 +104,7 @@ services:
     read_only: true
     tmpfs:
       - /run
+      - /tmp
     environment:
       - LOG_LEVEL=warning
       - CONTAINERS=1
