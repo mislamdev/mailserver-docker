@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mail Control Panel</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Auth Overlay -->
+  <div id="auth-overlay" class="auth-overlay hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <span class="brand-mark">M</span>
+        <div>
+          <h1>Mail Control</h1>
+          <p>Sign in with your API key or JWT token to manage domains, mailboxes, and DNS.</p>
+        </div>
+      </div>
+      <form id="auth-form">
+        <label class="field">
+          <span>Auth mode</span>
+          <select id="auth-mode">
+            <option value="apikey">Admin / Scoped API Key (X-API-Key)</option>
+            <option value="jwt">Bearer JWT Token</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Credential</span>
+          <input id="auth-secret" type="password" placeholder="Paste API key or JWT" required autocomplete="off" />
+        </label>
+        <div id="auth-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Connect to Mail Server</button>
+      </form>
+      <p class="auth-hint">Stored only in browser sessionStorage. External apps can call <code>/api/v1</code> directly (<a href="/api/v1/openapi.yaml" target="_blank" rel="noopener">OpenAPI spec</a>).</p>
+    </div>
+  </div>
+
+  <!-- Main Shell -->
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <span class="brand-mark">M</span>
+        <div class="brand-text">
+          <strong>Mail Control</strong>
+          <small id="sidebar-fqdn">connecting…</small>
+        </div>
+      </div>
+
+      <nav class="nav" id="main-nav">
+        <button class="nav-item active" data-view="overview">Overview</button>
+        <button class="nav-item" data-view="domains">Domains &amp; DNS</button>
+        <button class="nav-item" data-view="mailboxes">Mailboxes</button>
+        <button class="nav-item" data-view="routing">Forwarders &amp; Routing</button>
+        <button class="nav-item" data-view="autoresponder">Auto-Responder &amp; Sieve</button>
+        <button class="nav-item" data-view="shares">Shared Mailboxes</button>
+        <button class="nav-item" data-view="security">Queue &amp; Fail2ban</button>
+        <button class="nav-item" data-view="logs">Live Logs &amp; Audit</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <a id="open-webmail-link" class="sidebar-link" href="#" target="_blank" rel="noopener">Open Roundcube</a>
+        <a class="sidebar-link" href="/api/v1/openapi.yaml" target="_blank" rel="noopener">OpenAPI 3.1 Spec</a>
+        <button id="sign-out-btn" class="sidebar-link sidebar-signout">Sign out</button>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-toggle" class="btn btn-ghost mobile-only" aria-label="Toggle menu">Menu</button>
+          <h2 id="view-title">Overview</h2>
+        </div>
+        <div class="topbar-right">
+          <span id="health-pill" class="pill pill-muted">Checking health…</span>
+          <button id="refresh-btn" class="btn btn-secondary">Refresh</button>
+        </div>
+      </header>
+
+      <div id="toast-container" class="toast-container"></div>
+
+      <!-- VIEW: Overview -->
+      <section class="view active" id="view-overview">
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label">Domains</span>
+            <strong id="stat-domains">—</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Mailboxes</span>
+            <strong id="stat-mailboxes">—</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Aliases &amp; Forwarders</span>
+            <strong id="stat-aliases">—</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Delivered Today</span>
+            <strong id="stat-delivered">—</strong>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Docker Mailserver Services</h3>
+            <span class="muted">Live supervisorctl status</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Service</th><th>State</th><th>Details</th></tr>
+              </thead>
+              <tbody id="services-tbody">
+                <tr><td colspan="3" class="muted">Loading services…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>External API &amp; Mobile App Integration</h3>
+          </div>
+          <p class="muted">Use this same server endpoint from mobile apps, billing systems, or your Web Terminal with <code>X-API-Key</code> or <code>Authorization: Bearer &lt;JWT&gt;</code>.</p>
+          <div class="inline-code-row">
+            <code id="api-base-url">/api/v1</code>
+            <button class="btn btn-secondary btn-sm" id="copy-api-url">Copy URL</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: Domains & DNS -->
+      <section class="view" id="view-domains">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Add Mail Domain</h3>
+          </div>
+          <form id="create-domain-form" class="form-row">
+            <input name="domain" type="text" placeholder="example.com" required />
+            <input name="max_mailboxes" type="number" min="0" placeholder="Max mailboxes (0=unlimited)" value="0" />
+            <input name="default_quota" type="text" placeholder="Default quota (e.g. 2G)" value="2G" />
+            <input name="dkim_selector" type="text" placeholder="DKIM selector" value="mail" />
+            <button type="submit" class="btn btn-primary">Add Domain &amp; Generate DKIM</button>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Managed Domains</h3>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Domain</th>
+                  <th>Mailboxes</th>
+                  <th>Aliases</th>
+                  <th>Default Quota</th>
+                  <th>DKIM Selector</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="domains-tbody">
+                <tr><td colspan="6" class="muted">No domains loaded.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel hidden" id="dns-panel">
+          <div class="panel-header">
+            <h3>DNS Records for <span id="dns-domain-label" class="mono"></span></h3>
+            <div class="btn-group">
+              <button id="verify-dns-btn" class="btn btn-primary btn-sm">Verify Live DNS</button>
+              <button id="rotate-dkim-btn" class="btn btn-secondary btn-sm">Rotate DKIM Key</button>
+            </div>
+          </div>
+          <div id="dns-verify-banner" class="banner hidden"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Purpose</th>
+                  <th>Type</th>
+                  <th>Host</th>
+                  <th>Value</th>
+                  <th>Status</th>
+                  <th>Copy</th>
+                </tr>
+              </thead>
+              <tbody id="dns-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: Mailboxes -->
+      <section class="view" id="view-mailboxes">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Create Email Account</h3>
+          </div>
+          <form id="create-mailbox-form" class="form-row">
+            <input name="email" type="email" placeholder="user@example.com" required />
+            <input name="password" type="password" minlength="8" placeholder="Password (min 8 chars)" required />
+            <input name="quota" type="text" placeholder="Quota (e.g. 2G)" value="2G" />
+            <button type="submit" class="btn btn-primary">Create Mailbox</button>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Mailboxes</h3>
+            <input id="mailbox-filter" class="search-input" type="text" placeholder="Filter by email or domain…" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Email</th>
+                  <th>Quota / Used</th>
+                  <th>Restrictions</th>
+                  <th>Auto-Reply</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="mailboxes-tbody">
+                <tr><td colspan="5" class="muted">Loading mailboxes…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: Forwarders & Routing -->
+      <section class="view" id="view-routing">
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header"><h3>Add Alias / Forwarder</h3></div>
+            <form id="create-alias-form" class="form-stack">
+              <label class="field">
+                <span>Source address</span>
+                <input name="source" type="email" placeholder="sales@example.com" required />
+              </label>
+              <label class="field">
+                <span>Destinations (comma-separated)</span>
+                <input name="destinations" type="text" placeholder="alice@example.com, backup@gmail.com" required />
+              </label>
+              <button type="submit" class="btn btn-primary">Add Forwarder</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header"><h3>Domain Catch-All</h3></div>
+            <form id="catchall-form" class="form-stack">
+              <label class="field">
+                <span>Domain</span>
+                <input name="domain" type="text" placeholder="example.com" required />
+              </label>
+              <label class="field">
+                <span>Catch-all destination</span>
+                <input name="destination" type="email" placeholder="catchall@example.com" required />
+              </label>
+              <div class="btn-group">
+                <button type="submit" class="btn btn-primary">Save Catch-All</button>
+                <button type="button" id="delete-catchall-btn" class="btn btn-danger">Remove Catch-All</button>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Active Aliases &amp; Forwarders</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Source</th><th>Destinations</th><th>Type</th><th>Actions</th></tr>
+              </thead>
+              <tbody id="aliases-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>External SMTP Relays</h3></div>
+          <form id="create-relay-form" class="form-row">
+            <input name="domain" type="text" placeholder="example.com" required />
+            <input name="host" type="text" placeholder="email-smtp.us-east-1.amazonaws.com" required />
+            <input name="port" type="number" value="587" />
+            <input name="username" type="text" placeholder="SMTP username (optional)" />
+            <input name="password" type="password" placeholder="SMTP password (optional)" />
+            <button type="submit" class="btn btn-primary">Save Relay</button>
+          </form>
+          <div class="table-wrap" style="margin-top:12px;">
+            <table>
+              <thead><tr><th>Domain</th><th>Target</th><th>Actions</th></tr></thead>
+              <tbody id="relays-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: Auto-Responder & Sieve -->
+      <section class="view" id="view-autoresponder">
+        <div class="panel">
+          <div class="panel-header"><h3>Vacation Auto-Responder &amp; Keep-Copy Forwarding</h3></div>
+          <div class="form-row" style="margin-bottom:14px;">
+            <input id="ar-email" type="email" placeholder="alice@example.com" />
+            <button id="ar-load-btn" class="btn btn-secondary">Load Mailbox Settings</button>
+          </div>
+          <form id="ar-form" class="form-stack">
+            <label class="checkbox-field">
+              <input id="ar-enabled" type="checkbox" />
+              <span>Enable automatic vacation reply</span>
+            </label>
+            <div class="two-col">
+              <label class="field">
+                <span>Subject</span>
+                <input id="ar-subject" type="text" placeholder="Out of Office" />
+              </label>
+              <label class="field">
+                <span>Reply interval (days)</span>
+                <input id="ar-days" type="number" min="1" max="30" value="1" />
+              </label>
+            </div>
+            <div class="two-col">
+              <label class="field">
+                <span>Start date (optional)</span>
+                <input id="ar-start" type="date" />
+              </label>
+              <label class="field">
+                <span>End date (optional)</span>
+                <input id="ar-end" type="date" />
+              </label>
+            </div>
+            <label class="field">
+              <span>Reply message</span>
+              <textarea id="ar-body" rows="4" placeholder="I am currently away and will respond when I return."></textarea>
+            </label>
+            <div class="two-col">
+              <label class="field">
+                <span>Also forward mail to (optional)</span>
+                <input id="ar-forward" type="email" placeholder="backup@example.com" />
+              </label>
+              <label class="checkbox-field" style="align-self:end; padding-bottom:8px;">
+                <input id="ar-keep-copy" type="checkbox" checked />
+                <span>Keep local copy in mailbox</span>
+              </label>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary">Save Auto-Responder</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- VIEW: Shared Mailboxes -->
+      <section class="view" id="view-shares">
+        <div class="panel">
+          <div class="panel-header"><h3>Share a Mailbox Folder</h3></div>
+          <form id="create-share-form" class="form-row">
+            <input name="owner" type="email" placeholder="owner@example.com" required />
+            <input name="mailbox" type="text" placeholder="INBOX" value="INBOX" required />
+            <input name="user" type="email" placeholder="colleague@example.com" required />
+            <input name="rights" type="text" placeholder="lookup read write-seen" value="lookup read write-seen" />
+            <button type="submit" class="btn btn-primary">Grant Access</button>
+          </form>
+        </div>
+        <div class="panel">
+          <div class="panel-header"><h3>Active Shared Mailboxes</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Owner</th><th>Folder</th><th>Shared With</th><th>Rights</th><th>Actions</th></tr></thead>
+              <tbody id="shares-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW: Queue & Fail2ban -->
+      <section class="view" id="view-security">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Postfix Mail Queue</h3>
+            <button id="flush-queue-btn" class="btn btn-secondary btn-sm">Flush Queue</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Queue ID</th><th>Queue</th><th>Sender</th><th>Details</th><th>Action</th></tr></thead>
+              <tbody id="queue-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Fail2ban IP Controls</h3></div>
+          <form id="f2b-form" class="form-row">
+            <input id="f2b-ip" type="text" placeholder="IP or CIDR (e.g. 198.51.100.7)" required />
+            <button type="button" data-f2b="ban" class="btn btn-danger">Ban IP</button>
+            <button type="button" data-f2b="unban" class="btn btn-secondary">Unban IP</button>
+            <button type="button" data-f2b="ignore" class="btn btn-secondary">Ignore IP</button>
+          </form>
+          <pre id="f2b-output" class="terminal-box" style="margin-top:12px;">Loading Fail2ban status…</pre>
+        </div>
+      </section>
+
+      <!-- VIEW: Live Logs & Audit -->
+      <section class="view" id="view-logs">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Live Mail Logs (SSE)</h3>
+            <div class="btn-group">
+              <input id="log-service" class="search-input" type="text" placeholder="Service (postfix, dovecot…)" />
+              <input id="log-query" class="search-input" type="text" placeholder="Filter domain or email…" />
+              <button id="log-toggle-btn" class="btn btn-primary btn-sm">Start Stream</button>
+              <button id="log-clear-btn" class="btn btn-secondary btn-sm">Clear</button>
+            </div>
+          </div>
+          <pre id="log-terminal" class="terminal-box terminal-tall">Click "Start Stream" to tail /var/log/mail/mail.log in real time.</pre>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header"><h3>Recent Audit Log</h3></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Target</th><th>Status</th><th>IP</th></tr></thead>
+              <tbody id="audit-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

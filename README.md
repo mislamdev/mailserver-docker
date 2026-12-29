@@ -193,7 +193,8 @@ docker compose up -d --build
 ./scripts/smoke-test.sh
 ```
 Access locally:
-- **API:** `http://127.0.0.1:8080/api/v1/health`
+- **Embedded Web Admin Panel:** `http://127.0.0.1:8080/`
+- **REST API (for mobile apps / Web Terminal):** `http://127.0.0.1:8080/api/v1` (OpenAPI spec at `/api/v1/openapi.yaml`)
 - **Roundcube Webmail:** `http://127.0.0.1:8081`
 
 ---

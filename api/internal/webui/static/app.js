@@ -1,0 +1,717 @@
+(() => {
+  "use strict";
+
+  const state = {
+    mode: sessionStorage.getItem("mc_auth_mode") || "apikey",
+    secret: sessionStorage.getItem("mc_auth_secret") || "",
+    activeView: "overview",
+    selectedDomain: "",
+    mailboxes: [],
+    logAbort: null,
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function toast(msg, isErr = false) {
+    const el = document.createElement("div");
+    el.className = "toast" + (isErr ? " toast-err" : "");
+    el.textContent = msg;
+    $("#toast-container").appendChild(el);
+    setTimeout(() => el.remove(), 3500);
+  }
+
+  function authHeaders(extra = {}) {
+    const h = { ...extra };
+    if (state.mode === "jwt") {
+      h["Authorization"] = `Bearer ${state.secret}`;
+    } else {
+      h["X-API-Key"] = state.secret;
+    }
+    return h;
+  }
+
+  async function api(method, path, body = null) {
+    const opts = { method, headers: authHeaders() };
+    if (body !== null) {
+      opts.headers["Content-Type"] = "application/json";
+      opts.body = JSON.stringify(body);
+    }
+    const resp = await fetch("/api/v1" + path, opts);
+    if (resp.status === 401) {
+      showAuth("Session expired or invalid credentials.");
+      throw new Error("Unauthorized");
+    }
+    if (resp.status === 204) return null;
+    const text = await resp.text();
+    let data = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { raw: text }; }
+    if (!resp.ok) {
+      throw new Error(data.message || data.code || `HTTP ${resp.status}`);
+    }
+    return data;
+  }
+
+  function fmtBytes(bytes) {
+    if (!bytes) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0, v = bytes;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i++; }
+    return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+  }
+
+  function statusPill(status) {
+    const s = String(status || "").toUpperCase();
+    if (s === "PASS" || s === "RUNNING") return `<span class="pill pill-ok">${esc(s)}</span>`;
+    if (s === "WARN" || s === "STARTING") return `<span class="pill pill-warn">${esc(s)}</span>`;
+    if (!s) return `<span class="pill pill-muted">—</span>`;
+    return `<span class="pill pill-err">${esc(s)}</span>`;
+  }
+
+  function showAuth(errMsg = "") {
+    $("#auth-overlay").classList.remove("hidden");
+    const errEl = $("#auth-error");
+    if (errMsg) {
+      errEl.textContent = errMsg;
+      errEl.classList.remove("hidden");
+    } else {
+      errEl.classList.add("hidden");
+    }
+  }
+
+  function hideAuth() {
+    $("#auth-overlay").classList.add("hidden");
+  }
+
+  // Navigation
+  const viewTitles = {
+    overview: "Overview",
+    domains: "Domains & DNS",
+    mailboxes: "Mailboxes",
+    routing: "Forwarders & Routing",
+    autoresponder: "Auto-Responder & Sieve",
+    shares: "Shared Mailboxes",
+    security: "Queue & Fail2ban",
+    logs: "Live Logs & Audit",
+  };
+
+  function switchView(name) {
+    state.activeView = name;
+    $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
+    $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
+    $("#view-title").textContent = viewTitles[name] || name;
+    $("#sidebar").classList.remove("open");
+    loadCurrentView();
+  }
+
+  async function loadCurrentView() {
+    if (!state.secret) return;
+    try {
+      switch (state.activeView) {
+        case "overview": await loadOverview(); break;
+        case "domains": await loadDomains(); break;
+        case "mailboxes": await loadMailboxes(); break;
+        case "routing": await loadRouting(); break;
+        case "shares": await loadShares(); break;
+        case "security": await loadSecurity(); break;
+        case "logs": await loadAudit(); break;
+      }
+    } catch (e) {
+      if (e.message !== "Unauthorized") toast(e.message, true);
+    }
+  }
+
+  // Overview
+  async function loadOverview() {
+    $("#api-base-url").textContent = `${window.location.origin}/api/v1`;
+    const [status, svcs, summary] = await Promise.all([
+      api("GET", "/system/status"),
+      api("GET", "/system/services").catch(() => ({ services: [] })),
+      api("GET", "/system/summary?range=today").catch(() => ({ delivered: 0 })),
+    ]);
+
+    $("#sidebar-fqdn").textContent = status.fqdn || "mailserver";
+    $("#stat-domains").textContent = status.domains_count ?? 0;
+    $("#stat-mailboxes").textContent = status.mailboxes_count ?? 0;
+    $("#stat-aliases").textContent = status.aliases_count ?? 0;
+    $("#stat-delivered").textContent = summary.delivered ?? 0;
+
+    if (status.webmail_url) {
+      $("#open-webmail-link").href = status.webmail_url;
+    }
+
+    const pill = $("#health-pill");
+    pill.textContent = status.dms_healthy ? "DMS Healthy" : "DMS Offline / Unreachable";
+    pill.className = "pill " + (status.dms_healthy ? "pill-ok" : "pill-err");
+
+    const rows = (svcs.services || []).map(
+      (s) => `<tr><td class="mono">${esc(s.name)}</td><td>${statusPill(s.state)}</td><td class="muted">${esc(s.detail || "")}</td></tr>`
+    );
+    $("#services-tbody").innerHTML = rows.length ? rows.join("") : `<tr><td colspan="3" class="muted">No service data available.</td></tr>`;
+  }
+
+  // Domains & DNS
+  async function loadDomains() {
+    const data = await api("GET", "/domains");
+    const list = data.domains || [];
+    $("#domains-tbody").innerHTML = list.length
+      ? list.map((d) => `
+        <tr>
+          <td class="mono"><strong>${esc(d.domain)}</strong></td>
+          <td>${d.mailbox_count}${d.max_mailboxes ? ` / ${d.max_mailboxes}` : ""}</td>
+          <td>${d.alias_count}</td>
+          <td>${esc(d.default_quota || "—")}</td>
+          <td class="mono">${esc(d.dkim_selector || "mail")}</td>
+          <td>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" data-dns-domain="${esc(d.domain)}">DNS &amp; DKIM</button>
+              <button class="btn btn-danger btn-sm" data-del-domain="${esc(d.domain)}">Delete</button>
+            </div>
+          </td>
+        </tr>`).join("")
+      : `<tr><td colspan="6" class="muted">No domains added yet. Add your first domain above.</td></tr>`;
+  }
+
+  async function loadDomainDNS(domain, verifyResults = null) {
+    state.selectedDomain = domain;
+    $("#dns-domain-label").textContent = domain;
+    $("#dns-panel").classList.remove("hidden");
+
+    const data = await api("GET", `/domains/${encodeURIComponent(domain)}/dns`);
+    const verifyMap = new Map();
+    if (verifyResults) {
+      for (const r of verifyResults.results || []) {
+        verifyMap.set(`${r.type}:${r.host}:${r.purpose}`, r);
+      }
+      const b = $("#dns-verify-banner");
+      b.classList.remove("hidden", "banner-ok", "banner-warn", "banner-err");
+      const cls = verifyResults.overall_status === "PASS" ? "banner-ok" : verifyResults.overall_status === "WARN" ? "banner-warn" : "banner-err";
+      b.classList.add(cls);
+      b.textContent = `Live DNS Verification: ${verifyResults.overall_status} (checked ${new Date(verifyResults.checked_at).toLocaleTimeString()})`;
+    } else {
+      $("#dns-verify-banner").classList.add("hidden");
+    }
+
+    $("#dns-tbody").innerHTML = (data.records || []).map((rec) => {
+      const vr = verifyMap.get(`${rec.type}:${rec.host}:${rec.purpose}`);
+      const statusHtml = vr ? `${statusPill(vr.status)}${vr.hint ? `<div class="muted" style="font-size:11.5px;margin-top:4px;">${esc(vr.hint)}</div>` : ""}` : statusPill("");
+      const val = rec.priority ? `${rec.priority} ${rec.value}` : rec.value;
+      return `
+        <tr>
+          <td>${esc(rec.purpose)}</td>
+          <td class="mono">${esc(rec.type)}</td>
+          <td class="mono">${esc(rec.host)}</td>
+          <td class="wrap-val">${esc(val)}</td>
+          <td>${statusHtml}</td>
+          <td><button class="btn btn-secondary btn-sm" data-copy="${esc(rec.value)}">Copy</button></td>
+        </tr>`;
+    }).join("");
+  }
+
+  // Mailboxes
+  async function loadMailboxes() {
+    const data = await api("GET", "/mailboxes");
+    state.mailboxes = data.mailboxes || [];
+    renderMailboxes();
+  }
+
+  function renderMailboxes() {
+    const q = ($("#mailbox-filter").value || "").toLowerCase().trim();
+    const list = state.mailboxes.filter((m) => !q || m.email.includes(q) || m.domain.includes(q));
+    $("#mailboxes-tbody").innerHTML = list.length
+      ? list.map((m) => {
+          const rest = [];
+          if (m.restrictions?.send_blocked) rest.push(`<span class="pill pill-err">Send blocked</span>`);
+          if (m.restrictions?.receive_blocked) rest.push(`<span class="pill pill-err">Receive blocked</span>`);
+          if (!rest.length) rest.push(`<span class="pill pill-ok">Active</span>`);
+          return `
+            <tr>
+              <td class="mono"><strong>${esc(m.email)}</strong></td>
+              <td>${esc(fmtBytes(m.quota_used_bytes))} / ${esc(m.quota_limit || "Unlimited")}</td>
+              <td>${rest.join(" ")}</td>
+              <td>${m.autoresponder_enabled ? `<span class="pill pill-warn">On</span>` : `<span class="muted">Off</span>`}</td>
+              <td>
+                <div class="btn-group">
+                  <button class="btn btn-secondary btn-sm" data-mb-webmail="${esc(m.email)}">Webmail</button>
+                  <button class="btn btn-secondary btn-sm" data-mb-pass="${esc(m.email)}">Password</button>
+                  <button class="btn btn-secondary btn-sm" data-mb-quota="${esc(m.email)}">Quota</button>
+                  <button class="btn btn-secondary btn-sm" data-mb-ar="${esc(m.email)}">Auto-Reply</button>
+                  <button class="btn btn-danger btn-sm" data-mb-del="${esc(m.email)}">Delete</button>
+                </div>
+              </td>
+            </tr>`;
+        }).join("")
+      : `<tr><td colspan="5" class="muted">No mailboxes found.</td></tr>`;
+  }
+
+  // Routing (Aliases & Relays)
+  async function loadRouting() {
+    const [alData, relData] = await Promise.all([
+      api("GET", "/aliases"),
+      api("GET", "/relays").catch(() => ({ relays: [] })),
+    ]);
+
+    const aliases = alData.aliases || [];
+    $("#aliases-tbody").innerHTML = aliases.length
+      ? aliases.map((a) => `
+        <tr>
+          <td class="mono">${esc(a.Source || a.source)}</td>
+          <td class="mono">${esc((a.Destinations || a.destinations || []).join(", "))}</td>
+          <td>${(a.IsCatchAll || a.is_catchall) ? `<span class="pill pill-warn">Catch-All</span>` : `Alias / Forwarder`}</td>
+          <td>${(a.IsCatchAll || a.is_catchall)
+            ? `<button class="btn btn-danger btn-sm" data-del-catchall="${esc((a.Source || a.source).replace(/^@/, ""))}">Remove</button>`
+            : `<button class="btn btn-danger btn-sm" data-del-alias-src="${esc(a.Source || a.source)}" data-del-alias-dst="${esc((a.Destinations || a.destinations || [])[0] || "")}">Delete</button>`
+          }</td>
+        </tr>`).join("")
+      : `<tr><td colspan="4" class="muted">No aliases or forwarders configured.</td></tr>`;
+
+    const relays = relData.relays || [];
+    $("#relays-tbody").innerHTML = relays.length
+      ? relays.map((r) => `
+        <tr>
+          <td class="mono">${esc(r.domain)}</td>
+          <td class="mono">${esc(r.target)}</td>
+          <td><button class="btn btn-danger btn-sm" data-del-relay="${esc(r.domain)}">Remove</button></td>
+        </tr>`).join("")
+      : `<tr><td colspan="3" class="muted">No external SMTP relays configured.</td></tr>`;
+  }
+
+  // Shared Mailboxes
+  async function loadShares() {
+    const data = await api("GET", "/shares");
+    const list = data.shares || [];
+    $("#shares-tbody").innerHTML = list.length
+      ? list.map((s) => `
+        <tr>
+          <td class="mono">${esc(s.owner)}</td>
+          <td class="mono">${esc(s.mailbox)}</td>
+          <td class="mono">${esc(s.user)}</td>
+          <td class="mono">${esc((s.rights || []).join(" "))}</td>
+          <td><button class="btn btn-danger btn-sm" data-del-share="${esc(JSON.stringify(s))}">Revoke</button></td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" class="muted">No shared mailboxes configured.</td></tr>`;
+  }
+
+  // Security (Queue & Fail2ban)
+  async function loadSecurity() {
+    const [qData, f2b] = await Promise.all([
+      api("GET", "/queue").catch(() => ({ queue: [] })),
+      api("GET", "/fail2ban").catch(() => ({ output: "Fail2ban unavailable" })),
+    ]);
+    const queue = qData.queue || [];
+    $("#queue-tbody").innerHTML = queue.length
+      ? queue.map((q) => `
+        <tr>
+          <td class="mono">${esc(q.queue_id)}</td>
+          <td>${esc(q.queue_name)}</td>
+          <td class="mono">${esc(q.sender)}</td>
+          <td class="muted">${esc(q.recipients?.[0]?.delay_reason || "")}</td>
+          <td><button class="btn btn-danger btn-sm" data-del-queue="${esc(q.queue_id)}">Delete</button></td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" class="muted">Mail queue is empty.</td></tr>`;
+    $("#f2b-output").textContent = f2b.output || "No Fail2ban output.";
+  }
+
+  // Audit & Live SSE Logs
+  async function loadAudit() {
+    const data = await api("GET", "/audit-logs?limit=50");
+    const list = data.audit_logs || [];
+    $("#audit-tbody").innerHTML = list.length
+      ? list.map((a) => `
+        <tr>
+          <td class="mono">${esc(new Date(a.created_at).toLocaleString())}</td>
+          <td class="mono">${esc(a.actor)}</td>
+          <td><strong>${esc(a.action)}</strong></td>
+          <td class="mono">${esc(a.target)}</td>
+          <td>${a.status_code < 400 ? `<span class="pill pill-ok">${a.status_code}</span>` : `<span class="pill pill-err">${a.status_code}</span>`}</td>
+          <td class="mono">${esc(a.ip)}</td>
+        </tr>`).join("")
+      : `<tr><td colspan="6" class="muted">No audit events recorded yet.</td></tr>`;
+  }
+
+  async function toggleLogStream() {
+    const btn = $("#log-toggle-btn");
+    const term = $("#log-terminal");
+    if (state.logAbort) {
+      state.logAbort.abort();
+      state.logAbort = null;
+      btn.textContent = "Start Stream";
+      return;
+    }
+
+    const params = new URLSearchParams({ lines: "80" });
+    if ($("#log-service").value.trim()) params.set("service", $("#log-service").value.trim());
+    if ($("#log-query").value.trim()) params.set("query", $("#log-query").value.trim());
+
+    state.logAbort = new AbortController();
+    btn.textContent = "Stop Stream";
+    term.textContent = "";
+
+    try {
+      const resp = await fetch(`/api/v1/system/logs/stream?${params}`, {
+        headers: authHeaders(),
+        signal: state.logAbort.signal,
+      });
+      if (!resp.ok) throw new Error(`Log stream failed (${resp.status})`);
+      const reader = resp.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split("\n\n");
+        buf = parts.pop() || "";
+        for (const chunk of parts) {
+          if (chunk.startsWith("data: ")) {
+            try {
+              const obj = JSON.parse(chunk.slice(6));
+              term.textContent += (obj.line || "") + "\n";
+              term.scrollTop = term.scrollHeight;
+            } catch { /* ignore malformed chunk */ }
+          }
+        }
+      }
+    } catch (e) {
+      if (e.name !== "AbortError") toast(e.message, true);
+    } finally {
+      state.logAbort = null;
+      btn.textContent = "Start Stream";
+    }
+  }
+
+  // Event Listeners
+  $("#auth-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    state.mode = $("#auth-mode").value;
+    state.secret = $("#auth-secret").value.trim();
+    try {
+      await api("GET", "/system/status");
+      sessionStorage.setItem("mc_auth_mode", state.mode);
+      sessionStorage.setItem("mc_auth_secret", state.secret);
+      hideAuth();
+      loadCurrentView();
+    } catch (err) {
+      showAuth(err.message);
+    }
+  });
+
+  $("#sign-out-btn").addEventListener("click", () => {
+    sessionStorage.removeItem("mc_auth_secret");
+    state.secret = "";
+    showAuth();
+  });
+
+  $("#main-nav").addEventListener("click", (e) => {
+    const btn = e.target.closest(".nav-item");
+    if (btn) switchView(btn.dataset.view);
+  });
+
+  $("#menu-toggle").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+  $("#refresh-btn").addEventListener("click", loadCurrentView);
+  $("#mailbox-filter").addEventListener("input", renderMailboxes);
+
+  $("#copy-api-url").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#api-base-url").textContent);
+    toast("API base URL copied");
+  });
+
+  // Create domain
+  $("#create-domain-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const domain = String(fd.get("domain")).trim();
+      await api("POST", "/domains", {
+        domain,
+        max_mailboxes: Number(fd.get("max_mailboxes") || 0),
+        default_quota: String(fd.get("default_quota") || "2G"),
+        dkim_selector: String(fd.get("dkim_selector") || "mail"),
+        generate_dkim: true,
+      });
+      e.target.reset();
+      toast(`Domain ${domain} added`);
+      await loadDomains();
+      await loadDomainDNS(domain);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Domain table clicks
+  $("#domains-tbody").addEventListener("click", async (e) => {
+    const dnsBtn = e.target.closest("[data-dns-domain]");
+    if (dnsBtn) return loadDomainDNS(dnsBtn.dataset.dnsDomain);
+
+    const delBtn = e.target.closest("[data-del-domain]");
+    if (delBtn) {
+      const d = delBtn.dataset.delDomain;
+      if (!confirm(`Delete domain ${d}?`)) return;
+      try {
+        await api("DELETE", `/domains/${encodeURIComponent(d)}`);
+        toast(`Deleted ${d}`);
+        loadDomains();
+      } catch (err) { toast(err.message, true); }
+    }
+  });
+
+  $("#verify-dns-btn").addEventListener("click", async () => {
+    if (!state.selectedDomain) return;
+    try {
+      const report = await api("POST", `/domains/${encodeURIComponent(state.selectedDomain)}/dns/verify`);
+      await loadDomainDNS(state.selectedDomain, report);
+      toast(`DNS check: ${report.overall_status}`);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#rotate-dkim-btn").addEventListener("click", async () => {
+    if (!state.selectedDomain) return;
+    const selector = prompt("Enter new DKIM selector (e.g. mail2027):", `mail${new Date().getFullYear()}`);
+    if (!selector) return;
+    try {
+      await api("POST", `/domains/${encodeURIComponent(state.selectedDomain)}/dkim/rotate`, { selector });
+      toast(`Rotated DKIM selector to ${selector}`);
+      await loadDomainDNS(state.selectedDomain);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#dns-tbody").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-copy]");
+    if (btn) {
+      navigator.clipboard.writeText(btn.dataset.copy);
+      toast("DNS value copied");
+    }
+  });
+
+  // Create mailbox
+  $("#create-mailbox-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api("POST", "/mailboxes", {
+        email: String(fd.get("email")).trim(),
+        password: String(fd.get("password")),
+        quota: String(fd.get("quota") || ""),
+      });
+      e.target.reset();
+      toast("Mailbox created");
+      loadMailboxes();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Mailbox row actions
+  $("#mailboxes-tbody").addEventListener("click", async (e) => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    try {
+      if (t.dataset.mbWebmail) {
+        const res = await api("POST", "/webmail/sso-token", { email: t.dataset.mbWebmail });
+        window.open(res.webmail_url, "_blank", "noopener");
+      } else if (t.dataset.mbPass) {
+        const pw = prompt(`New password for ${t.dataset.mbPass} (min 8 chars):`);
+        if (!pw) return;
+        await api("PATCH", `/mailboxes/${encodeURIComponent(t.dataset.mbPass)}/password`, { password: pw });
+        toast("Password updated");
+      } else if (t.dataset.mbQuota) {
+        const q = prompt(`New quota for ${t.dataset.mbQuota} (e.g. 5G, or 0 to remove):`, "2G");
+        if (q === null) return;
+        await api("PUT", `/mailboxes/${encodeURIComponent(t.dataset.mbQuota)}/quota`, { quota: q });
+        toast("Quota updated");
+        loadMailboxes();
+      } else if (t.dataset.mbAr) {
+        $("#ar-email").value = t.dataset.mbAr;
+        switchView("autoresponder");
+        $("#ar-load-btn").click();
+      } else if (t.dataset.mbDel) {
+        if (!confirm(`Delete mailbox ${t.dataset.mbDel}?`)) return;
+        await api("DELETE", `/mailboxes/${encodeURIComponent(t.dataset.mbDel)}`);
+        toast("Mailbox deleted");
+        loadMailboxes();
+      }
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Routing forms
+  $("#create-alias-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const dests = String(fd.get("destinations")).split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await api("POST", "/aliases", { source: String(fd.get("source")).trim(), destinations: dests });
+      e.target.reset();
+      toast("Forwarder added");
+      loadRouting();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#catchall-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const dom = String(fd.get("domain")).trim();
+    try {
+      await api("PUT", `/domains/${encodeURIComponent(dom)}/catchall`, { destination: String(fd.get("destination")).trim() });
+      toast(`Catch-all saved for ${dom}`);
+      loadRouting();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#delete-catchall-btn").addEventListener("click", async () => {
+    const dom = $("#catchall-form input[name='domain']").value.trim();
+    if (!dom) return toast("Enter domain first", true);
+    try {
+      await api("DELETE", `/domains/${encodeURIComponent(dom)}/catchall`);
+      toast(`Catch-all removed for ${dom}`);
+      loadRouting();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#aliases-tbody").addEventListener("click", async (e) => {
+    const ca = e.target.closest("[data-del-catchall]");
+    if (ca) {
+      await api("DELETE", `/domains/${encodeURIComponent(ca.dataset.delCatchall)}/catchall`);
+      toast("Catch-all removed");
+      return loadRouting();
+    }
+    const al = e.target.closest("[data-del-alias-src]");
+    if (al) {
+      await api("DELETE", "/aliases", { source: al.dataset.delAliasSrc, destination: al.dataset.delAliasDst });
+      toast("Alias deleted");
+      loadRouting();
+    }
+  });
+
+  $("#create-relay-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api("POST", "/relays", {
+        domain: String(fd.get("domain")).trim(),
+        host: String(fd.get("host")).trim(),
+        port: Number(fd.get("port") || 587),
+        username: String(fd.get("username") || "").trim(),
+        password: String(fd.get("password") || ""),
+      });
+      e.target.reset();
+      toast("Relay saved");
+      loadRouting();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#relays-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-relay]");
+    if (!btn) return;
+    await api("DELETE", `/relays/${encodeURIComponent(btn.dataset.delRelay)}`);
+    toast("Relay removed");
+    loadRouting();
+  });
+
+  // Auto-responder
+  $("#ar-load-btn").addEventListener("click", async () => {
+    const email = $("#ar-email").value.trim();
+    if (!email) return toast("Enter mailbox email first", true);
+    try {
+      const cfg = await api("GET", `/mailboxes/${encodeURIComponent(email)}/autoresponder`);
+      $("#ar-enabled").checked = !!cfg.enabled;
+      $("#ar-subject").value = cfg.subject || "";
+      $("#ar-days").value = cfg.days || 1;
+      $("#ar-start").value = cfg.start_date || "";
+      $("#ar-end").value = cfg.end_date || "";
+      $("#ar-body").value = cfg.body || "";
+      $("#ar-forward").value = cfg.forward_to || "";
+      $("#ar-keep-copy").checked = cfg.keep_copy !== false;
+      toast(`Loaded settings for ${email}`);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#ar-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("#ar-email").value.trim();
+    if (!email) return toast("Enter mailbox email first", true);
+    try {
+      await api("PUT", `/mailboxes/${encodeURIComponent(email)}/autoresponder`, {
+        enabled: $("#ar-enabled").checked,
+        subject: $("#ar-subject").value.trim(),
+        body: $("#ar-body").value,
+        days: Number($("#ar-days").value || 1),
+        start_date: $("#ar-start").value || "",
+        end_date: $("#ar-end").value || "",
+        forward_to: $("#ar-forward").value.trim(),
+        keep_copy: $("#ar-keep-copy").checked,
+      });
+      toast("Auto-responder saved");
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Shares
+  $("#create-share-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await api("POST", "/shares", {
+        owner: String(fd.get("owner")).trim(),
+        mailbox: String(fd.get("mailbox")).trim(),
+        user: String(fd.get("user")).trim(),
+        rights: String(fd.get("rights")).trim().split(/\s+/).filter(Boolean),
+      });
+      e.target.reset();
+      toast("Mailbox share granted");
+      loadShares();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#shares-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-share]");
+    if (!btn) return;
+    const s = JSON.parse(btn.dataset.delShare);
+    await api("DELETE", "/shares", { owner: s.owner, mailbox: s.mailbox, user: s.user });
+    toast("Share revoked");
+    loadShares();
+  });
+
+  // Queue & Fail2ban
+  $("#flush-queue-btn").addEventListener("click", async () => {
+    try {
+      await api("POST", "/queue/flush");
+      toast("Queue flushed");
+      loadSecurity();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#queue-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-queue]");
+    if (!btn) return;
+    await api("DELETE", `/queue/${encodeURIComponent(btn.dataset.delQueue)}`);
+    toast("Queued message deleted");
+    loadSecurity();
+  });
+
+  $("#f2b-form").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-f2b]");
+    if (!btn) return;
+    const ip = $("#f2b-ip").value.trim();
+    if (!ip) return toast("Enter an IP or CIDR", true);
+    try {
+      await api("POST", `/fail2ban/${btn.dataset.f2b}`, { ip });
+      toast(`Fail2ban ${btn.dataset.f2b} applied to ${ip}`);
+      loadSecurity();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  // Logs
+  $("#log-toggle-btn").addEventListener("click", toggleLogStream);
+  $("#log-clear-btn").addEventListener("click", () => { $("#log-terminal").textContent = ""; });
+
+  // Bootstrap
+  if (!state.secret) {
+    showAuth();
+  } else {
+    hideAuth();
+    loadOverview().catch(() => {});
+  }
+})();

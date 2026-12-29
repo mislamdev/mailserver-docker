@@ -16,6 +16,7 @@ import (
 	"mail-control-api/internal/dms"
 	"mail-control-api/internal/dns"
 	"mail-control-api/internal/store"
+	"mail-control-api/internal/webui"
 )
 
 // Server wires all HTTP handlers and core dependencies.
@@ -151,6 +152,9 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 			})
 		})
 	})
+
+	// Embedded Web Admin Panel served at root (does not interfere with /api/v1/* or /.well-known/*)
+	r.Handle("/*", webui.Handler())
 
 	s.Router = r
 	return s
