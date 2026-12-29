@@ -12,14 +12,11 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/mail-co
 FROM alpine:3.21
 
 RUN apk add --no-cache ca-certificates tzdata \
-  && adduser -D -H -u 10001 apiuser \
-  && mkdir -p /var/lib/mail-api \
-  && chown -R apiuser:apiuser /var/lib/mail-api
+  && mkdir -p /var/lib/mail-api
 
 COPY --from=builder /out/mail-control-api /usr/local/bin/mail-control-api
 COPY openapi/openapi.yaml /etc/mail-api/openapi.yaml
 
-USER apiuser
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

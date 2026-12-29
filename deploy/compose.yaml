@@ -188,6 +188,14 @@ services:
       dockerfile: Dockerfile
     container_name: mail-control-api
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE
+      - FOWNER
+      - CHOWN
     depends_on:
       mailserver:
         condition: service_healthy
