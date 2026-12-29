@@ -155,6 +155,10 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Post("/fail2ban/ignore", s.handleFail2banAction("ignore"))
 				r.Post("/fail2ban/consider", s.handleFail2banAction("consider"))
 
+				r.Get("/auth/users", s.handleListAdminUsers)
+				r.Post("/auth/users", s.handleCreateAdminUser)
+				r.Patch("/auth/users/{id}", s.handleUpdateAdminUser)
+				r.Delete("/auth/users/{id}", s.handleDeleteAdminUser)
 				r.Get("/auth/tokens", s.handleListTokens)
 				r.Post("/auth/tokens", s.handleCreateToken)
 				r.Delete("/auth/tokens/{id}", s.handleDeleteToken)

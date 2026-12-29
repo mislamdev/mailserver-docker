@@ -66,10 +66,11 @@ func TestUsernamePasswordLoginTOTPAndSpecialTokenGeneration(t *testing.T) {
 	var totpSetup struct {
 		Secret     string `json:"secret"`
 		OTPAuthURI string `json:"otpauth_uri"`
+		QRDataURL  string `json:"qr_data_url"`
 	}
 	_ = json.Unmarshal(recSetup.Body.Bytes(), &totpSetup)
-	if totpSetup.Secret == "" || !strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/") {
-		t.Fatalf("unexpected TOTP setup: %+v", totpSetup)
+	if totpSetup.Secret == "" || !strings.HasPrefix(totpSetup.OTPAuthURI, "otpauth://totp/") || !strings.HasPrefix(totpSetup.QRDataURL, "data:image/png;base64,") {
+		t.Fatalf("unexpected TOTP setup (missing QR or URI): %+v", totpSetup)
 	}
 
 	// 3. Verify & activate TOTP with live computed code
@@ -126,5 +127,41 @@ func TestUsernamePasswordLoginTOTPAndSpecialTokenGeneration(t *testing.T) {
 	srv.Router.ServeHTTP(recMe, reqMe)
 	if recMe.Code != http.StatusOK || !strings.Contains(recMe.Body.String(), `"actor":"key:ios-app"`) {
 		t.Fatalf("special token auth failed: %d %s", recMe.Code, recMe.Body.String())
+	}
+
+	// 7. App User Management (create, list, update, delete + self-delete protection)
+	reqCreateU := httptest.NewRequest(http.MethodPost, "/api/v1/auth/users",
+		strings.NewReader(`{"username":"operator","password":"OperatorPass123!","role":"domain_admin","allowed_domains":["example.com"]}`))
+	reqCreateU.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	recCreateU := httptest.NewRecorder()
+	srv.Router.ServeHTTP(recCreateU, reqCreateU)
+	if recCreateU.Code != http.StatusCreated {
+		t.Fatalf("create admin user failed: %d %s", recCreateU.Code, recCreateU.Body.String())
+	}
+
+	reqListU := httptest.NewRequest(http.MethodGet, "/api/v1/auth/users", nil)
+	reqListU.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	recListU := httptest.NewRecorder()
+	srv.Router.ServeHTTP(recListU, reqListU)
+	if recListU.Code != http.StatusOK || !strings.Contains(recListU.Body.String(), `"username":"operator"`) {
+		t.Fatalf("list admin users failed: %d %s", recListU.Code, recListU.Body.String())
+	}
+
+	// Self-delete (id 1 = admin) should be blocked with 409
+	reqDelSelf := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/users/1", nil)
+	reqDelSelf.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	recDelSelf := httptest.NewRecorder()
+	srv.Router.ServeHTTP(recDelSelf, reqDelSelf)
+	if recDelSelf.Code != http.StatusConflict {
+		t.Fatalf("expected 409 on self-delete, got %d", recDelSelf.Code)
+	}
+
+	// Delete operator (id 2) succeeds
+	reqDelOp := httptest.NewRequest(http.MethodDelete, "/api/v1/auth/users/2", nil)
+	reqDelOp.Header.Set("Authorization", "Bearer "+loginResp.AccessToken)
+	recDelOp := httptest.NewRecorder()
+	srv.Router.ServeHTTP(recDelOp, reqDelOp)
+	if recDelOp.Code != http.StatusNoContent {
+		t.Fatalf("expected 204 deleting operator, got %d", recDelOp.Code)
 	}
 }

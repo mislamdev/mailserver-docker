@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	qrcode "github.com/skip2/go-qrcode"
 
 	"mail-control-api/internal/auth"
 	"mail-control-api/internal/store"
@@ -119,9 +121,16 @@ func (s *Server) handleTOTPSetup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	issuer := "MailControl-" + s.Cfg.DMSFQDN
+	uri := auth.OTPAuthURI(issuer, user.Username, secret)
+	qrDataURL := ""
+	if pngBytes, err := qrcode.Encode(uri, qrcode.Medium, 220); err == nil {
+		qrDataURL = "data:image/png;base64," + base64.StdEncoding.EncodeToString(pngBytes)
+	}
+
 	writeJSON(w, http.StatusOK, map[string]string{
 		"secret":      secret,
-		"otpauth_uri": auth.OTPAuthURI(issuer, user.Username, secret),
+		"otpauth_uri": uri,
+		"qr_data_url": qrDataURL,
 	})
 }
 
@@ -254,6 +263,159 @@ func (s *Server) handleDeleteToken(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "token not found")
 		return
 	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// -----------------------------------------------------------------------------
+// App / Panel User Management (superadmin-only)
+// -----------------------------------------------------------------------------
+
+func (s *Server) handleListAdminUsers(w http.ResponseWriter, r *http.Request) {
+	users, err := s.Store.ListAdminUsers(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": users})
+}
+
+func (s *Server) handleCreateAdminUser(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Username       string   `json:"username"`
+		Password       string   `json:"password"`
+		Role           string   `json:"role"`
+		AllowedDomains []string `json:"allowed_domains"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+		return
+	}
+	req.Username = strings.ToLower(strings.TrimSpace(req.Username))
+	if len(req.Username) < 3 || len(req.Username) > 64 || strings.ContainsAny(req.Username, " \t\r\n:") {
+		writeError(w, http.StatusBadRequest, "invalid_username", "username must be 3-64 characters without spaces")
+		return
+	}
+	if req.Role == "" {
+		req.Role = auth.RoleDomainAdmin
+	}
+	if req.Role != auth.RoleSuperAdmin && req.Role != auth.RoleDomainAdmin {
+		writeError(w, http.StatusBadRequest, "invalid_role", "role must be superadmin or domain_admin")
+		return
+	}
+	hash, err := auth.HashPassword(req.Password)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_password", err.Error())
+		return
+	}
+
+	user, err := s.Store.CreateAdminUser(r.Context(), req.Username, hash, req.Role, req.AllowedDomains)
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "user_exists", "username already exists")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, user)
+}
+
+func (s *Server) handleUpdateAdminUser(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid_id", "invalid user id")
+		return
+	}
+	existing, err := s.Store.GetAdminUserByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+
+	var req struct {
+		Role           *string  `json:"role"`
+		AllowedDomains []string `json:"allowed_domains"`
+		Active         *bool    `json:"active"`
+		Password       string   `json:"password"`
+		ResetTOTP      bool     `json:"reset_totp"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+		return
+	}
+
+	role := existing.Role
+	if req.Role != nil {
+		if *req.Role != auth.RoleSuperAdmin && *req.Role != auth.RoleDomainAdmin {
+			writeError(w, http.StatusBadRequest, "invalid_role", "role must be superadmin or domain_admin")
+			return
+		}
+		role = *req.Role
+	}
+	domains := existing.AllowedDomains
+	if req.AllowedDomains != nil {
+		domains = req.AllowedDomains
+	}
+	active := existing.Active
+	if req.Active != nil {
+		p, _ := auth.FromContext(r.Context())
+		if !*req.Active && strings.EqualFold(p.Actor, existing.Username) {
+			writeError(w, http.StatusConflict, "cannot_disable_self", "cannot disable your own logged-in account")
+			return
+		}
+		active = *req.Active
+	}
+
+	newHash := ""
+	if req.Password != "" {
+		h, err := auth.HashPassword(req.Password)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid_password", err.Error())
+			return
+		}
+		newHash = h
+	}
+
+	updated, err := s.Store.UpdateAdminUser(r.Context(), id, role, domains, active, newHash)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	if req.ResetTOTP {
+		_ = s.Store.SetAdminTOTP(r.Context(), existing.Username, "", false)
+		updated.TOTPEnabled = false
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleDeleteAdminUser(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid_id", "invalid user id")
+		return
+	}
+	target, err := s.Store.GetAdminUserByID(r.Context(), id)
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "user not found")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	p, _ := auth.FromContext(r.Context())
+	if strings.EqualFold(p.Actor, target.Username) {
+		writeError(w, http.StatusConflict, "cannot_delete_self", "cannot delete your own logged-in account")
+		return
+	}
+	if err := s.Store.DeleteAdminUser(r.Context(), id); err != nil {
 		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
 		return
 	}

@@ -382,6 +382,124 @@ func (s *Store) SetAdminTOTP(ctx context.Context, username, secret string, enabl
 	return nil
 }
 
+// ListAdminUsers returns all panel/app users ordered by ID.
+func (s *Store) ListAdminUsers(ctx context.Context) ([]AdminUserRecord, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, username, role, allowed_domains, totp_enabled, active, created_at, last_login_at
+		 FROM admin_users ORDER BY id ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]AdminUserRecord, 0)
+	for rows.Next() {
+		var (
+			u          AdminUserRecord
+			domainsCSV string
+			totpInt    int
+			activeInt  int
+			createdStr string
+			lastLogin  sql.NullString
+		)
+		if err := rows.Scan(&u.ID, &u.Username, &u.Role, &domainsCSV, &totpInt, &activeInt, &createdStr, &lastLogin); err != nil {
+			return nil, err
+		}
+		u.TOTPEnabled = totpInt == 1
+		u.Active = activeInt == 1
+		u.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
+		if domainsCSV != "" {
+			u.AllowedDomains = strings.Split(domainsCSV, ",")
+		}
+		if lastLogin.Valid && lastLogin.String != "" {
+			if t, err := time.Parse(time.RFC3339, lastLogin.String); err == nil {
+				u.LastLoginAt = &t
+			}
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// GetAdminUserByID fetches an admin user (active or inactive) by ID.
+func (s *Store) GetAdminUserByID(ctx context.Context, id int64) (*AdminUserRecord, error) {
+	var (
+		u          AdminUserRecord
+		domainsCSV string
+		totpInt    int
+		activeInt  int
+		createdStr string
+		lastLogin  sql.NullString
+	)
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, username, password_hash, role, allowed_domains, totp_secret, totp_enabled, active, created_at, last_login_at
+		 FROM admin_users WHERE id = ?`,
+		id,
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &domainsCSV, &u.TOTPSecret, &totpInt, &activeInt, &createdStr, &lastLogin)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.TOTPEnabled = totpInt == 1
+	u.Active = activeInt == 1
+	u.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
+	if domainsCSV != "" {
+		u.AllowedDomains = strings.Split(domainsCSV, ",")
+	}
+	if lastLogin.Valid && lastLogin.String != "" {
+		if t, err := time.Parse(time.RFC3339, lastLogin.String); err == nil {
+			u.LastLoginAt = &t
+		}
+	}
+	return &u, nil
+}
+
+// UpdateAdminUser updates role, allowed domains, active state, and optionally password hash.
+func (s *Store) UpdateAdminUser(ctx context.Context, id int64, role string, allowedDomains []string, active bool, newPasswordHash string) (*AdminUserRecord, error) {
+	existing, err := s.GetAdminUserByID(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if role != "" {
+		existing.Role = role
+	}
+	existing.AllowedDomains = allowedDomains
+	existing.Active = active
+	if newPasswordHash != "" {
+		existing.PasswordHash = newPasswordHash
+	}
+	activeInt := 0
+	if existing.Active {
+		activeInt = 1
+	}
+	_, err = s.db.ExecContext(
+		ctx,
+		`UPDATE admin_users SET role = ?, allowed_domains = ?, active = ?, password_hash = ? WHERE id = ?`,
+		existing.Role, strings.Join(existing.AllowedDomains, ","), activeInt, existing.PasswordHash, id,
+	)
+	if err != nil {
+		return nil, err
+	}
+	return existing, nil
+}
+
+// DeleteAdminUser removes a panel/app user by ID.
+func (s *Store) DeleteAdminUser(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM admin_users WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // CreateDomain registers a new managed mail domain.
 func (s *Store) CreateDomain(ctx context.Context, d DomainRecord) (*DomainRecord, error) {
 	now := time.Now().UTC()

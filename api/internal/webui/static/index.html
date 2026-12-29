@@ -450,26 +450,69 @@
             <button id="totp-start-btn" class="btn btn-primary">Setup TOTP 2FA</button>
           </div>
           <div id="totp-setup-box" class="hidden" style="margin-top:14px;">
-            <div class="inline-code-row" style="margin-bottom:8px;">
-              <span>Secret:</span>
-              <code id="totp-secret-val"></code>
-              <button type="button" class="btn btn-secondary btn-sm" id="copy-totp-secret">Copy Secret</button>
+            <div class="totp-qr-layout">
+              <div class="qr-card">
+                <img id="totp-qr-img" width="200" height="200" alt="TOTP QR Code" />
+                <small class="muted">Scan with Google Authenticator, Authy, or 1Password</small>
+              </div>
+              <div class="totp-qr-details">
+                <div class="inline-code-row" style="margin-bottom:8px;">
+                  <span>Secret:</span>
+                  <code id="totp-secret-val"></code>
+                  <button type="button" class="btn btn-secondary btn-sm" id="copy-totp-secret">Copy Secret</button>
+                </div>
+                <div class="inline-code-row" style="margin-bottom:12px;">
+                  <span>URI:</span>
+                  <code id="totp-uri-val" class="wrap-val"></code>
+                  <button type="button" class="btn btn-secondary btn-sm" id="copy-totp-uri">Copy otpauth://</button>
+                </div>
+                <form id="totp-verify-form" class="form-row">
+                  <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code" required />
+                  <button type="submit" class="btn btn-primary">Verify &amp; Enable 2FA</button>
+                </form>
+              </div>
             </div>
-            <div class="inline-code-row" style="margin-bottom:12px;">
-              <span>URI:</span>
-              <code id="totp-uri-val" class="wrap-val"></code>
-              <button type="button" class="btn btn-secondary btn-sm" id="copy-totp-uri">Copy otpauth://</button>
-            </div>
-            <form id="totp-verify-form" class="form-row">
-              <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code" required />
-              <button type="submit" class="btn btn-primary">Verify &amp; Enable 2FA</button>
-            </form>
           </div>
           <form id="totp-disable-form" class="form-row hidden" style="margin-top:12px;">
             <input id="totp-disable-pass" type="password" placeholder="Current password" required />
             <input id="totp-disable-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit TOTP code" required />
             <button type="submit" class="btn btn-danger">Disable 2FA</button>
           </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>App &amp; Panel Users</h3>
+          </div>
+          <form id="create-user-form" class="form-row">
+            <input name="username" type="text" minlength="3" placeholder="username (e.g. operator)" required autocomplete="off" />
+            <div class="input-group">
+              <input id="new-user-pass" name="password" type="password" minlength="8" placeholder="Password (min 8 chars)" required autocomplete="new-password" />
+              <button type="button" id="new-user-gen-pass" class="btn btn-secondary btn-sm">Generate</button>
+            </div>
+            <select name="role">
+              <option value="domain_admin">domain_admin (Scoped Domains)</option>
+              <option value="superadmin">superadmin (Full Access)</option>
+            </select>
+            <input name="allowed_domains" type="text" placeholder="Allowed domains CSV (optional)" />
+            <button type="submit" class="btn btn-primary">Create User</button>
+          </form>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table>
+              <thead>
+                <tr>
+                  <th>Username</th>
+                  <th>Role</th>
+                  <th>Allowed Domains</th>
+                  <th>2FA</th>
+                  <th>Status</th>
+                  <th>Last Login</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="users-tbody"></tbody>
+            </table>
+          </div>
         </div>
 
         <div class="panel">

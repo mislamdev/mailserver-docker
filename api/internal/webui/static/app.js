@@ -373,10 +373,11 @@
     $("#f2b-output").textContent = f2b.output || "No Fail2ban output.";
   }
 
-  // Access, TOTP 2FA & Special API Tokens
+  // Access, TOTP 2FA, App Users & Special API Tokens
   async function loadAccess() {
-    const [me, tokData] = await Promise.all([
+    const [me, usersData, tokData] = await Promise.all([
       api("GET", "/auth/me"),
+      api("GET", "/auth/users").catch(() => ({ users: [] })),
       api("GET", "/auth/tokens").catch(() => ({ tokens: [] })),
     ]);
 
@@ -398,6 +399,27 @@
       $("#totp-setup-controls").classList.remove("hidden");
       $("#totp-disable-form").classList.add("hidden");
     }
+
+    const users = usersData.users || [];
+    $("#users-tbody").innerHTML = users.length
+      ? users.map((u) => `
+        <tr>
+          <td class="mono"><strong>${esc(u.username)}</strong></td>
+          <td>${esc(u.role)}</td>
+          <td class="mono">${esc((u.allowed_domains || []).join(", ") || "All")}</td>
+          <td>${u.totp_enabled ? `<span class="pill pill-ok">Enabled</span>` : `<span class="muted">Off</span>`}</td>
+          <td>${u.active ? `<span class="pill pill-ok">Active</span>` : `<span class="pill pill-err">Disabled</span>`}</td>
+          <td class="mono">${u.last_login_at ? esc(new Date(u.last_login_at).toLocaleString()) : "Never"}</td>
+          <td>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" data-u-pass="${u.id}" data-u-name="${esc(u.username)}">Password</button>
+              <button class="btn btn-secondary btn-sm" data-u-toggle="${u.id}" data-u-active="${u.active}">${u.active ? "Disable" : "Enable"}</button>
+              ${u.totp_enabled ? `<button class="btn btn-secondary btn-sm" data-u-reset-2fa="${u.id}" data-u-name="${esc(u.username)}">Reset 2FA</button>` : ""}
+              <button class="btn btn-danger btn-sm" data-u-del="${u.id}" data-u-name="${esc(u.username)}">Delete</button>
+            </div>
+          </td>
+        </tr>`).join("")
+      : `<tr><td colspan="7" class="muted">No app users found.</td></tr>`;
 
     const tokens = tokData.tokens || [];
     $("#tokens-tbody").innerHTML = tokens.length
@@ -547,13 +569,71 @@
     }
   });
 
-  // TOTP & Token Generator Events
+  // TOTP, App Users & Token Generator Events
   $("#totp-start-btn").addEventListener("click", async () => {
     try {
       const res = await api("POST", "/auth/totp/setup");
       $("#totp-secret-val").textContent = res.secret;
       $("#totp-uri-val").textContent = res.otpauth_uri;
+      if (res.qr_data_url) {
+        $("#totp-qr-img").src = res.qr_data_url;
+      }
       $("#totp-setup-box").classList.remove("hidden");
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#new-user-gen-pass").addEventListener("click", () => {
+    const pw = generateStrongPassword(16);
+    const inp = $("#new-user-pass");
+    inp.value = pw;
+    inp.type = "text";
+    navigator.clipboard?.writeText(pw).catch(() => {});
+    toast("User password generated & copied");
+  });
+
+  $("#create-user-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const domains = String(fd.get("allowed_domains") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await api("POST", "/auth/users", {
+        username: String(fd.get("username")).trim(),
+        password: String(fd.get("password")),
+        role: String(fd.get("role")),
+        allowed_domains: domains,
+      });
+      e.target.reset();
+      $("#new-user-pass").type = "password";
+      toast("App user created");
+      loadAccess();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#users-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    try {
+      if (btn.dataset.uPass) {
+        const pw = prompt(`New password for ${btn.dataset.uName} (min 8 chars):`);
+        if (!pw) return;
+        await api("PATCH", `/auth/users/${btn.dataset.uPass}`, { password: pw });
+        toast("User password updated");
+      } else if (btn.dataset.uToggle) {
+        const nextActive = btn.dataset.uActive !== "true";
+        await api("PATCH", `/auth/users/${btn.dataset.uToggle}`, { active: nextActive });
+        toast(nextActive ? "User enabled" : "User disabled");
+        loadAccess();
+      } else if (btn.dataset.uReset2fa) {
+        if (!confirm(`Reset TOTP 2FA for ${btn.dataset.uName}?`)) return;
+        await api("PATCH", `/auth/users/${btn.dataset.uReset2fa}`, { reset_totp: true });
+        toast("User 2FA reset");
+        loadAccess();
+      } else if (btn.dataset.uDel) {
+        if (!confirm(`Delete app user ${btn.dataset.uName}?`)) return;
+        await api("DELETE", `/auth/users/${btn.dataset.uDel}`);
+        toast("User deleted");
+        loadAccess();
+      }
     } catch (err) { toast(err.message, true); }
   });
 
