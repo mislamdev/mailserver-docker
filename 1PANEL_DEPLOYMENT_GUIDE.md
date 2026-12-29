@@ -102,6 +102,10 @@ API_PORT=8080
 WEBMAIL_BIND_IP=127.0.0.1
 WEBMAIL_PORT=8081
 
+# Initial Web Admin Panel Login (seeded into SQLite on first boot)
+API_ADMIN_USERNAME=admin
+API_ADMIN_PASSWORD=<STRONG_PANEL_ADMIN_PASSWORD>
+
 # Secrets (paste generated values above)
 ROUNDCUBE_DES_KEY=<GENERATED_24_CHAR_KEY>
 API_ADMIN_KEY=<GENERATED_ADMIN_API_KEY>
@@ -189,9 +193,33 @@ Create a Reverse Proxy website (or add these as domain aliases on the API proxy 
 
 ---
 
-## Step 6: Managing Domains & Email Services
+## Step 6: Using the Embedded Web Admin Panel, 2FA & Special Tokens
 
-Once deployed, you can add and manage **unlimited mail domains** from your Web Terminal (or via `curl`) without changing 1Panel or server configs.
+`mail-control-api` includes a built-in **Web Admin Panel** served directly at the root URL (`https://api.mail.yourdomain.com/`) while keeping `/api/v1/*` available for mobile apps, billing systems, and external Web Terminals.
+
+### 6.0 Sign In, Enable TOTP 2FA & Generate Special Tokens
+1. Open **`https://api.mail.yourdomain.com/`** in your browser.
+2. Sign in on the **Username & Password** tab using `API_ADMIN_USERNAME` (default `admin`) and `API_ADMIN_PASSWORD` from `deploy/.env`. *(You can also switch to the **API Key / JWT** tab to sign in with a token.)*
+3. **Enable TOTP 2FA (Recommended):**
+   - Go to **Access, 2FA & Tokens → Setup TOTP 2FA**.
+   - Copy the **Secret** or `otpauth://` URI into Google Authenticator, Authy, 1Password, or Apple Passwords.
+   - Enter the 6-digit code and click **Verify & Enable 2FA**. Future logins will automatically prompt for your 6-digit TOTP code.
+4. **Generate Special API Tokens for Mobile Apps / External Apps:**
+   - In **Access, 2FA & Tokens**, enter a token name (e.g., `ios-app` or `web-terminal`), pick a role (`superadmin` or `domain_admin` with optional allowed domains), and click **Generate Special Token**.
+   - Copy the generated `mc_live_...` token (shown once) and pass it as `X-API-Key: mc_live_...` from your mobile app or external service. You can revoke any token at any time from the same table.
+5. **Manage Everything Visually from the Panel:**
+   - **Overview:** DMS health, live `supervisorctl` service states, domain/mailbox/alias counts, and today's delivered count.
+   - **Domains & DNS:** Add/delete domains, copy exact DNS records (MX, SPF, DKIM, DMARC, PTR, MTA-STS, TLS-RPT, Autoconfig), run **Verify Live DNS**, and **Rotate DKIM Key**.
+   - **Mailboxes:** Create/delete accounts, view live quota usage, update password/quota, launch **Roundcube Webmail** in 1 click, or jump straight to Auto-Reply settings.
+   - **Forwarders & Routing:** Manage multi-recipient aliases/forwarders, domain Catch-All, and External SMTP Relays.
+   - **Auto-Responder & Sieve:** Configure date-scheduled vacation replies and **Forward + Keep Local Copy**.
+   - **Shared Mailboxes, Queue & Fail2ban, Live Logs & Audit:** Manage IMAP folder shares, Postfix queue, Fail2ban IP bans, real-time SSE `/var/log/mail/mail.log` streaming, and audit logs.
+
+---
+
+### Managing Domains & Email Services via REST API / CLI
+
+You can also automate all operations from your Web Terminal, mobile app, or `curl` using your `mc_live_...` special token (or `API_ADMIN_KEY` / JWT):
 
 Export your API details locally or in your Web Terminal:
 ```bash

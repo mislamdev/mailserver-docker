@@ -1,9 +1,10 @@
-# Mail Server Docker — Production Mail Control API & Webmail Stack
+# Mail Server Docker — Production Mail Control Panel, API & Webmail Stack
 
-A lightweight, production-ready, hosting-grade email platform built around [`docker-mailserver`](https://github.com/docker-mailserver/docker-mailserver) (Postfix + Dovecot 2.4 + Rspamd + Valkey + Fail2ban), wrapped with a **pure-Go REST Control API** and **Roundcube Webmail**—designed for seamless integration with a **Web Terminal / Admin Panel** and **1Panel / Standalone VPS** deployments.
+A lightweight, production-ready, hosting-grade email platform built around [`docker-mailserver`](https://github.com/docker-mailserver/docker-mailserver) (Postfix + Dovecot 2.4 + Rspamd + Valkey + Fail2ban), wrapped with a **pure-Go REST Control API + Embedded Web Admin Panel** and **Roundcube Webmail**—designed for direct browser management, mobile/external app integrations, and **1Panel / Standalone VPS** deployments.
 
-- **Zero SQL Database for Mail:** 100% file-based DMS configs hot-reloaded in ~2 seconds via `changedetector`, plus a tiny embedded SQLite DB inside the Go API for domain metadata, scoped API keys, and audit logs.
-- **Ultra-Lightweight:** Go static binary (`CGO_ENABLED=0`, ~15–25 MB RAM at idle), Roundcube on SQLite, and least-privilege `docker-socket-proxy` on an internal-only Docker network.
+- **Embedded Web Admin Panel + REST API:** Browse and manage everything visually at `/` (with **Username/Password login**, **RFC 6238 TOTP 2FA**, and a **`mc_live_...` Special Token Generator**), while mobile apps and external Web Terminals call `/api/v1/*` and `/api/v1/openapi.yaml`.
+- **Zero SQL Database for Mail:** 100% file-based DMS configs hot-reloaded in ~2 seconds via `changedetector`, plus a tiny embedded SQLite DB inside the Go binary for domain metadata, admin users/2FA, scoped API tokens, and audit logs.
+- **Ultra-Lightweight:** Single ~17 MB Go static binary (`CGO_ENABLED=0`, ~15–25 MB RAM at idle), Roundcube on SQLite, and least-privilege `docker-socket-proxy` on an internal-only Docker network.
 - **Zero Obstruction to DMS:** Never forks or patches upstream `docker-mailserver`.
 
 ---
@@ -36,7 +37,7 @@ flowchart LR
     end
 
     subgraph Stack["Docker Stack (mail-internal & mail-control)"]
-        API["Mail Control API (Go)\n127.0.0.1:8080\nREST • OpenAPI • SSE Logs • SQLite"]
+        API["Mail Control Panel & API (Go)\nEmbedded Web UI (/) + REST (/api/v1)\nTOTP 2FA • Special Tokens • SSE Logs • SQLite"]
         SP["Docker Socket Proxy\nInternal-Only (CONTAINERS+EXEC)"]
         DMS["docker-mailserver (DMS)\nPostfix • Dovecot 2.4 • Rspamd\nValkey • Fail2ban • Changedetector"]
         RC["Roundcube Webmail\n127.0.0.1:8081\nIMAP • SMTP • ManageSieve • Password"]
@@ -81,6 +82,7 @@ sequenceDiagram
 
 ## Hosting-Grade Features
 
+- **Embedded Web Admin Panel & Auth:** Built-in browser UI at `/` with **Username/Password login** (PBKDF2-HMAC-SHA256), **RFC 6238 TOTP 2FA** (Google Authenticator / Authy / 1Password), and a **Special API Token Generator (`mc_live_...`)** with RBAC (`superadmin`, `domain_admin`, `mailbox_user`) for mobile apps & external integrations.
 - **Multi-Domain Management:** Add/update/delete unlimited mail domains with per-domain limits (`max_mailboxes`, `max_aliases`, `default_quota`) and safe delete protection (`409 Conflict` unless `?force=true`).
 - **DNS Generator & Live Verifier:** Generates exact **A/AAAA, MX, PTR, SPF, DKIM (RSA 2048/4096 & Ed25519), DMARC, MTA-STS, TLS-RPT, Autoconfig, and Autodiscover** records, plus live DNS verification and zero-downtime DKIM key rotation.
 - **Email Accounts & Quotas:** Mailbox CRUD, SHA512-CRYPT password updates, live storage usage (`doveadm quota get`), quota limits, Trash/Junk expunge, and send/receive suspension (`restrict-access`).
@@ -108,22 +110,24 @@ Mail-Server-Docker/
 │   ├── cmd/server/main.go        # Entrypoint with graceful shutdown
 │   ├── openapi/openapi.yaml      # OpenAPI 3.1 contract (33 endpoints)
 │   ├── internal/
-│   │   ├── auth/                 # API Key + HS256 JWT + RBAC + Rate Limit + Audit
+│   │   ├── auth/                 # PBKDF2 passwords, RFC 6238 TOTP 2FA, JWT, API Keys, RBAC, Audit
 │   │   ├── autoconfig/           # Mozilla, Microsoft, Apple & MTA-STS generators
 │   │   ├── config/               # Environment configuration loader
 │   │   ├── dms/                  # Atomic locked config R/W, validators & Docker exec bridge
 │   │   ├── dns/                  # DKIM parser, DNS record generator & live verifier
-│   │   ├── handlers/             # REST + SSE HTTP handlers & unit tests
+│   │   ├── handlers/             # REST + SSE + Auth HTTP handlers & unit tests
 │   │   ├── sieve/                # Vacation auto-responder & Sieve builder/parser
-│   │   └── store/                # Pure-Go SQLite store (WAL mode + migrations)
+│   │   ├── store/                # Pure-Go SQLite store (WAL mode + migrations)
+│   │   └── webui/                # Embedded Web Admin Panel (//go:embed HTML/CSS/JS)
 │   └── tests/                    # End-to-end hosting lifecycle integration test
 └── deploy/                       # Production & local Docker Compose deployment
-    ├── compose.yaml              # DMS + Socket Proxy + Roundcube + API (+ optional Caddy)
+    ├── compose.yaml              # Standalone / Caddy stack (DMS + Socket Proxy + Roundcube + API)
+    ├── compose.1panel.yaml       # 1Panel network overlay (attaches to existing `1panel-network`)
     ├── .env.example              # Complete environment template
     ├── 1panel/README.md          # 1Panel OpenResty & SSL push quick reference
     ├── caddy/Caddyfile           # Optional standalone Caddy reverse proxy
     ├── roundcube/config.inc.php  # Roundcube plugins (managesieve, markasjunk, password)
-    └── scripts/                  # smoke-test.sh, backup.sh, restore.sh
+    └── scripts/                  # bootstrap.sh, smoke-test.sh, backup.sh, restore.sh
 ```
 
 ---
@@ -133,15 +137,16 @@ Mail-Server-Docker/
 ### 1. Linux VPS with 1Panel (Recommended Production)
 1Panel manages OpenResty reverse proxies and Let's Encrypt SSL renewals automatically.
 1. In **1Panel → Websites → Certificates**, issue SSL for `mail.yourdomain.com` and enable **Push Certificate to Local Directory** → `/opt/1panel/ssl/mailserver`.
-2. Copy `deploy/.env.example` to `deploy/.env`, set `DMS_SSL_TYPE=manual`, `SSL_CERT_DIR=/opt/1panel/ssl/mailserver`, `DMS_FQDN`, `SERVER_PUBLIC_IP`, and secrets.
-3. Open firewall ports `25, 143, 465, 587, 993` in **1Panel → System → Firewall** (keep `8080` and `8081` localhost-only).
-4. Start the stack and verify:
+2. Copy `deploy/.env.example` to `deploy/.env`, uncomment `COMPOSE_FILE=compose.yaml:compose.1panel.yaml` (attaches to `1panel-network` while keeping `dms-socket-proxy` isolated), and set `DMS_SSL_TYPE=manual`, `SSL_CERT_DIR=/opt/1panel/ssl/mailserver`, `DMS_FQDN`, `SERVER_PUBLIC_IP`, `API_ADMIN_PASSWORD`, and secrets.
+3. Open firewall ports `25, 143, 465, 587, 993` in **1Panel → System → Firewall**.
+4. Bootstrap the first `postmaster@` account, start the stack, and verify:
    ```bash
    cd deploy
-   docker compose up -d --build
+   ./scripts/bootstrap.sh
    ./scripts/smoke-test.sh
    ```
-5. Create 1Panel Reverse Proxy websites for `webmail.yourdomain.com` (`http://127.0.0.1:8081`) and `api.mail.yourdomain.com` (`http://127.0.0.1:8080`).
+5. Create 1Panel Reverse Proxy websites for `webmail.yourdomain.com` (`http://mail-roundcube:80`) and `api.mail.yourdomain.com` (`http://mail-control-api:8080`).
+6. Open `https://api.mail.yourdomain.com/`, sign in with your username/password, enable **TOTP 2FA**, and generate **`mc_live_...`** tokens for mobile apps or external integrations.
 
 > Full walkthrough: [`1PANEL_DEPLOYMENT_GUIDE.md`](./1PANEL_DEPLOYMENT_GUIDE.md)
 
