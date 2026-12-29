@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"mail-control-api/internal/auth"
 	"mail-control-api/internal/config"
 	"mail-control-api/internal/dms"
 	"mail-control-api/internal/handlers"
@@ -40,6 +41,22 @@ func main() {
 		os.Exit(1)
 	}
 	defer st.Close()
+
+	// Seed initial panel admin user if API_ADMIN_PASSWORD is set and no admin exists yet
+	if cfg.AdminPassword != "" {
+		if count, err := st.CountAdminUsers(context.Background()); err == nil && count == 0 {
+			hash, err := auth.HashPassword(cfg.AdminPassword)
+			if err != nil {
+				logger.Error("failed to hash API_ADMIN_PASSWORD", "error", err)
+				os.Exit(1)
+			}
+			if _, err := st.CreateAdminUser(context.Background(), cfg.AdminUsername, hash, auth.RoleSuperAdmin, nil); err != nil {
+				logger.Error("failed to seed admin user", "error", err)
+				os.Exit(1)
+			}
+			logger.Info("seeded initial panel admin user", "username", cfg.AdminUsername)
+		}
+	}
 
 	execClient, err := dms.NewExecClient(cfg.DockerHost, cfg.DMSContainerName, cfg.ExecTimeout)
 	if err != nil {

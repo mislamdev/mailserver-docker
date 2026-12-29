@@ -64,11 +64,18 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 		// Public endpoints
 		r.Get("/health", s.handleHealth)
 		r.Get("/openapi.yaml", s.handleOpenAPI)
+		r.Post("/auth/login", s.handleAuthLogin)
 
 		// Authenticated endpoints
 		r.Group(func(r chi.Router) {
 			r.Use(authenticator.Authenticate)
 			r.Use(auth.AuditMiddleware(st))
+
+			// Current session & TOTP 2FA self-management
+			r.Get("/auth/me", s.handleAuthMe)
+			r.Post("/auth/totp/setup", s.handleTOTPSetup)
+			r.Post("/auth/totp/verify", s.handleTOTPVerify)
+			r.Post("/auth/totp/disable", s.handleTOTPDisable)
 
 			// Any authenticated user (RBAC enforced per-email inside handlers)
 			r.Get("/mailboxes/{email}", s.handleGetMailbox)
@@ -148,6 +155,9 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Post("/fail2ban/ignore", s.handleFail2banAction("ignore"))
 				r.Post("/fail2ban/consider", s.handleFail2banAction("consider"))
 
+				r.Get("/auth/tokens", s.handleListTokens)
+				r.Post("/auth/tokens", s.handleCreateToken)
+				r.Delete("/auth/tokens/{id}", s.handleDeleteToken)
 				r.Get("/audit-logs", s.handleAuditLogs)
 			})
 		})

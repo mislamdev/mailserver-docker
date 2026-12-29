@@ -100,6 +100,7 @@
     autoresponder: "Auto-Responder & Sieve",
     shares: "Shared Mailboxes",
     security: "Queue & Fail2ban",
+    access: "Access, 2FA & Tokens",
     logs: "Live Logs & Audit",
   };
 
@@ -122,6 +123,7 @@
         case "routing": await loadRouting(); break;
         case "shares": await loadShares(); break;
         case "security": await loadSecurity(); break;
+        case "access": await loadAccess(); break;
         case "logs": await loadAudit(); break;
       }
     } catch (e) {
@@ -320,6 +322,46 @@
     $("#f2b-output").textContent = f2b.output || "No Fail2ban output.";
   }
 
+  // Access, TOTP 2FA & Special API Tokens
+  async function loadAccess() {
+    const [me, tokData] = await Promise.all([
+      api("GET", "/auth/me"),
+      api("GET", "/auth/tokens").catch(() => ({ tokens: [] })),
+    ]);
+
+    const pill = $("#totp-status-pill");
+    if (!me.is_admin_user) {
+      pill.textContent = "Sign in with username/password to manage 2FA";
+      pill.className = "pill pill-muted";
+      $("#totp-setup-controls").classList.add("hidden");
+      $("#totp-disable-form").classList.add("hidden");
+    } else if (me.totp_enabled) {
+      pill.textContent = "TOTP 2FA Enabled";
+      pill.className = "pill pill-ok";
+      $("#totp-setup-controls").classList.add("hidden");
+      $("#totp-setup-box").classList.add("hidden");
+      $("#totp-disable-form").classList.remove("hidden");
+    } else {
+      pill.textContent = "Not Enabled";
+      pill.className = "pill pill-warn";
+      $("#totp-setup-controls").classList.remove("hidden");
+      $("#totp-disable-form").classList.add("hidden");
+    }
+
+    const tokens = tokData.tokens || [];
+    $("#tokens-tbody").innerHTML = tokens.length
+      ? tokens.map((t) => `
+        <tr>
+          <td class="mono"><strong>${esc(t.name)}</strong></td>
+          <td>${esc(t.role)}</td>
+          <td class="mono">${esc((t.allowed_domains || []).join(", ") || "All")}</td>
+          <td class="mono">${esc(new Date(t.created_at).toLocaleDateString())}</td>
+          <td class="mono">${t.last_used_at ? esc(new Date(t.last_used_at).toLocaleString()) : "Never"}</td>
+          <td><button class="btn btn-danger btn-sm" data-del-token="${t.id}">Revoke</button></td>
+        </tr>`).join("")
+      : `<tr><td colspan="6" class="muted">No special API tokens generated yet.</td></tr>`;
+  }
+
   // Audit & Live SSE Logs
   async function loadAudit() {
     const data = await api("GET", "/audit-logs?limit=50");
@@ -388,9 +430,58 @@
     }
   }
 
-  // Event Listeners
-  $("#auth-form").addEventListener("submit", async (e) => {
+  // Auth Tabs & Login Event Listeners
+  $$(".auth-tab").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      $$(".auth-tab").forEach((t) => t.classList.toggle("active", t === tab));
+      const isPass = tab.dataset.authTab === "password";
+      $("#auth-password-form").classList.toggle("hidden", !isPass);
+      $("#auth-token-form").classList.toggle("hidden", isPass);
+    });
+  });
+
+  $("#auth-password-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const errEl = $("#auth-error");
+    errEl.classList.add("hidden");
+    try {
+      const resp = await fetch("/api/v1/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: $("#login-username").value.trim(),
+          password: $("#login-password").value,
+          totp_code: $("#login-totp").value.trim(),
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        if (data.code === "totp_required") {
+          $("#login-totp-wrap").classList.remove("hidden");
+          $("#login-totp").focus();
+        }
+        errEl.textContent = data.message || `Login failed (${resp.status})`;
+        errEl.classList.remove("hidden");
+        return;
+      }
+      state.mode = "jwt";
+      state.secret = data.access_token;
+      sessionStorage.setItem("mc_auth_mode", state.mode);
+      sessionStorage.setItem("mc_auth_secret", state.secret);
+      $("#login-password").value = "";
+      $("#login-totp").value = "";
+      hideAuth();
+      loadCurrentView();
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+    }
+  });
+
+  $("#auth-token-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const errEl = $("#auth-token-error");
+    errEl.classList.add("hidden");
     state.mode = $("#auth-mode").value;
     state.secret = $("#auth-secret").value.trim();
     try {
@@ -400,8 +491,86 @@
       hideAuth();
       loadCurrentView();
     } catch (err) {
-      showAuth(err.message);
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
     }
+  });
+
+  // TOTP & Token Generator Events
+  $("#totp-start-btn").addEventListener("click", async () => {
+    try {
+      const res = await api("POST", "/auth/totp/setup");
+      $("#totp-secret-val").textContent = res.secret;
+      $("#totp-uri-val").textContent = res.otpauth_uri;
+      $("#totp-setup-box").classList.remove("hidden");
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#copy-totp-secret").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#totp-secret-val").textContent);
+    toast("TOTP secret copied");
+  });
+
+  $("#copy-totp-uri").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#totp-uri-val").textContent);
+    toast("otpauth:// URI copied");
+  });
+
+  $("#totp-verify-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/auth/totp/verify", { code: $("#totp-verify-code").value.trim() });
+      $("#totp-verify-code").value = "";
+      toast("TOTP 2FA enabled");
+      loadAccess();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#totp-disable-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/auth/totp/disable", {
+        password: $("#totp-disable-pass").value,
+        code: $("#totp-disable-code").value.trim(),
+      });
+      e.target.reset();
+      toast("TOTP 2FA disabled");
+      loadAccess();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#create-token-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const domains = String(fd.get("allowed_domains") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      const res = await api("POST", "/auth/tokens", {
+        name: String(fd.get("name")).trim(),
+        role: String(fd.get("role")),
+        allowed_domains: domains,
+      });
+      e.target.reset();
+      $("#new-token-val").textContent = res.token;
+      $("#new-token-banner").classList.remove("hidden");
+      toast("Special API token generated");
+      loadAccess();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#copy-new-token").addEventListener("click", () => {
+    navigator.clipboard.writeText($("#new-token-val").textContent);
+    toast("Special token copied");
+  });
+
+  $("#tokens-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-token]");
+    if (!btn) return;
+    if (!confirm("Revoke this API token immediately?")) return;
+    try {
+      await api("DELETE", `/auth/tokens/${btn.dataset.delToken}`);
+      toast("Token revoked");
+      loadAccess();
+    } catch (err) { toast(err.message, true); }
   });
 
   $("#sign-out-btn").addEventListener("click", () => {

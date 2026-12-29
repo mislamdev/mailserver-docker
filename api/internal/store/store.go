@@ -43,6 +43,20 @@ type APIKeyRecord struct {
 	LastUsedAt     *time.Time `json:"last_used_at,omitempty"`
 }
 
+// AdminUserRecord represents a panel login account with optional TOTP 2FA.
+type AdminUserRecord struct {
+	ID             int64      `json:"id"`
+	Username       string     `json:"username"`
+	PasswordHash   string     `json:"-"`
+	Role           string     `json:"role"`
+	AllowedDomains []string   `json:"allowed_domains,omitempty"`
+	TOTPSecret     string     `json:"-"`
+	TOTPEnabled    bool       `json:"totp_enabled"`
+	Active         bool       `json:"active"`
+	CreatedAt      time.Time  `json:"created_at"`
+	LastLoginAt    *time.Time `json:"last_login_at,omitempty"`
+}
+
 // AuditEntry records an administrative mutation against the API.
 type AuditEntry struct {
 	ID         int64     `json:"id"`
@@ -123,6 +137,19 @@ CREATE TABLE IF NOT EXISTS api_keys (
 	active INTEGER NOT NULL DEFAULT 1,
 	created_at TEXT NOT NULL,
 	last_used_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS admin_users (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	username TEXT NOT NULL UNIQUE,
+	password_hash TEXT NOT NULL,
+	role TEXT NOT NULL DEFAULT 'superadmin',
+	allowed_domains TEXT NOT NULL DEFAULT '',
+	totp_secret TEXT NOT NULL DEFAULT '',
+	totp_enabled INTEGER NOT NULL DEFAULT 0,
+	active INTEGER NOT NULL DEFAULT 1,
+	created_at TEXT NOT NULL,
+	last_login_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -206,6 +233,153 @@ func (s *Store) LookupAPIKey(ctx context.Context, rawKey string) (*APIKeyRecord,
 	_, _ = s.db.ExecContext(ctx, `UPDATE api_keys SET last_used_at = ? WHERE id = ?`, now.Format(time.RFC3339), rec.ID)
 	rec.LastUsedAt = &now
 	return &rec, nil
+}
+
+// ListAPIKeys returns all stored API tokens without exposing hashes.
+func (s *Store) ListAPIKeys(ctx context.Context) ([]APIKeyRecord, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, name, role, allowed_domains, active, created_at, last_used_at FROM api_keys ORDER BY id DESC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]APIKeyRecord, 0)
+	for rows.Next() {
+		var (
+			rec        APIKeyRecord
+			domainsCSV string
+			activeInt  int
+			createdStr string
+			lastUsed   sql.NullString
+		)
+		if err := rows.Scan(&rec.ID, &rec.Name, &rec.Role, &domainsCSV, &activeInt, &createdStr, &lastUsed); err != nil {
+			return nil, err
+		}
+		rec.Active = activeInt == 1
+		rec.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
+		if domainsCSV != "" {
+			rec.AllowedDomains = strings.Split(domainsCSV, ",")
+		}
+		if lastUsed.Valid && lastUsed.String != "" {
+			if t, err := time.Parse(time.RFC3339, lastUsed.String); err == nil {
+				rec.LastUsedAt = &t
+			}
+		}
+		out = append(out, rec)
+	}
+	return out, rows.Err()
+}
+
+// DeleteAPIKey revokes and deletes an API key by ID.
+func (s *Store) DeleteAPIKey(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM api_keys WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CreateAdminUser inserts a new panel login user.
+func (s *Store) CreateAdminUser(ctx context.Context, username, passwordHash, role string, allowedDomains []string) (*AdminUserRecord, error) {
+	now := time.Now().UTC()
+	uname := strings.ToLower(strings.TrimSpace(username))
+	joined := strings.Join(allowedDomains, ",")
+	res, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO admin_users (username, password_hash, role, allowed_domains, totp_secret, totp_enabled, active, created_at)
+		 VALUES (?, ?, ?, ?, '', 0, 1, ?)`,
+		uname, passwordHash, role, joined, now.Format(time.RFC3339),
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return &AdminUserRecord{
+		ID:             id,
+		Username:       uname,
+		PasswordHash:   passwordHash,
+		Role:           role,
+		AllowedDomains: allowedDomains,
+		Active:         true,
+		CreatedAt:      now,
+	}, nil
+}
+
+// GetAdminUserByUsername fetches an active admin user by username.
+func (s *Store) GetAdminUserByUsername(ctx context.Context, username string) (*AdminUserRecord, error) {
+	var (
+		u          AdminUserRecord
+		domainsCSV string
+		totpInt    int
+		activeInt  int
+		createdStr string
+		lastLogin  sql.NullString
+	)
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, username, password_hash, role, allowed_domains, totp_secret, totp_enabled, active, created_at, last_login_at
+		 FROM admin_users WHERE username = ? AND active = 1`,
+		strings.ToLower(strings.TrimSpace(username)),
+	).Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &domainsCSV, &u.TOTPSecret, &totpInt, &activeInt, &createdStr, &lastLogin)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	u.TOTPEnabled = totpInt == 1
+	u.Active = activeInt == 1
+	u.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
+	if domainsCSV != "" {
+		u.AllowedDomains = strings.Split(domainsCSV, ",")
+	}
+	if lastLogin.Valid && lastLogin.String != "" {
+		if t, err := time.Parse(time.RFC3339, lastLogin.String); err == nil {
+			u.LastLoginAt = &t
+		}
+	}
+	return &u, nil
+}
+
+// CountAdminUsers returns total number of admin users.
+func (s *Store) CountAdminUsers(ctx context.Context) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM admin_users`).Scan(&n)
+	return n, err
+}
+
+// UpdateAdminLastLogin stamps last_login_at for an admin user.
+func (s *Store) UpdateAdminLastLogin(ctx context.Context, username string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE admin_users SET last_login_at = ? WHERE username = ?`,
+		time.Now().UTC().Format(time.RFC3339), strings.ToLower(strings.TrimSpace(username)))
+	return err
+}
+
+// SetAdminTOTP updates the TOTP secret and enabled state for an admin user.
+func (s *Store) SetAdminTOTP(ctx context.Context, username, secret string, enabled bool) error {
+	en := 0
+	if enabled {
+		en = 1
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE admin_users SET totp_secret = ?, totp_enabled = ? WHERE username = ?`,
+		secret, en, strings.ToLower(strings.TrimSpace(username)))
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // CreateDomain registers a new managed mail domain.

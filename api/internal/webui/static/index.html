@@ -17,20 +17,42 @@
           <p>Sign in with your API key or JWT token to manage domains, mailboxes, and DNS.</p>
         </div>
       </div>
-      <form id="auth-form">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" data-auth-tab="password">Username &amp; Password</button>
+        <button type="button" class="auth-tab" data-auth-tab="token">API Key / JWT</button>
+      </div>
+
+      <form id="auth-password-form" class="form-stack">
+        <label class="field">
+          <span>Username</span>
+          <input id="login-username" type="text" value="admin" required autocomplete="username" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="login-password" type="password" placeholder="Admin password" required autocomplete="current-password" />
+        </label>
+        <label class="field hidden" id="login-totp-wrap">
+          <span>Authenticator 2FA Code (6 digits)</span>
+          <input id="login-totp" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" autocomplete="one-time-code" />
+        </label>
+        <div id="auth-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Sign in</button>
+      </form>
+
+      <form id="auth-token-form" class="form-stack hidden">
         <label class="field">
           <span>Auth mode</span>
           <select id="auth-mode">
-            <option value="apikey">Admin / Scoped API Key (X-API-Key)</option>
+            <option value="apikey">Special API Token / Admin Key (X-API-Key)</option>
             <option value="jwt">Bearer JWT Token</option>
           </select>
         </label>
         <label class="field">
           <span>Credential</span>
-          <input id="auth-secret" type="password" placeholder="Paste API key or JWT" required autocomplete="off" />
+          <input id="auth-secret" type="password" placeholder="Paste mc_live_... key or JWT" required autocomplete="off" />
         </label>
-        <div id="auth-error" class="form-error hidden"></div>
-        <button type="submit" class="btn btn-primary btn-full">Connect to Mail Server</button>
+        <div id="auth-token-error" class="form-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Connect with Token</button>
       </form>
       <p class="auth-hint">Stored only in browser sessionStorage. External apps can call <code>/api/v1</code> directly (<a href="/api/v1/openapi.yaml" target="_blank" rel="noopener">OpenAPI spec</a>).</p>
     </div>
@@ -55,6 +77,7 @@
         <button class="nav-item" data-view="autoresponder">Auto-Responder &amp; Sieve</button>
         <button class="nav-item" data-view="shares">Shared Mailboxes</button>
         <button class="nav-item" data-view="security">Queue &amp; Fail2ban</button>
+        <button class="nav-item" data-view="access">Access, 2FA &amp; Tokens</button>
         <button class="nav-item" data-view="logs">Live Logs &amp; Audit</button>
       </nav>
 
@@ -401,6 +424,69 @@
             <button type="button" data-f2b="ignore" class="btn btn-secondary">Ignore IP</button>
           </form>
           <pre id="f2b-output" class="terminal-box" style="margin-top:12px;">Loading Fail2ban status…</pre>
+        </div>
+      </section>
+
+      <!-- VIEW: Access, 2FA & Tokens -->
+      <section class="view" id="view-access">
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Two-Factor Authentication (TOTP)</h3>
+            <span id="totp-status-pill" class="pill pill-muted">Checking…</span>
+          </div>
+          <p class="muted">Protect panel sign-in with any RFC 6238 Authenticator app (Google Authenticator, Authy, 1Password, Apple Passwords).</p>
+          <div id="totp-setup-controls" class="btn-group" style="margin-top:10px;">
+            <button id="totp-start-btn" class="btn btn-primary">Setup TOTP 2FA</button>
+          </div>
+          <div id="totp-setup-box" class="hidden" style="margin-top:14px;">
+            <div class="inline-code-row" style="margin-bottom:8px;">
+              <span>Secret:</span>
+              <code id="totp-secret-val"></code>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-totp-secret">Copy Secret</button>
+            </div>
+            <div class="inline-code-row" style="margin-bottom:12px;">
+              <span>URI:</span>
+              <code id="totp-uri-val" class="wrap-val"></code>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-totp-uri">Copy otpauth://</button>
+            </div>
+            <form id="totp-verify-form" class="form-row">
+              <input id="totp-verify-code" type="text" inputmode="numeric" maxlength="6" placeholder="Enter 6-digit code" required />
+              <button type="submit" class="btn btn-primary">Verify &amp; Enable 2FA</button>
+            </form>
+          </div>
+          <form id="totp-disable-form" class="form-row hidden" style="margin-top:12px;">
+            <input id="totp-disable-pass" type="password" placeholder="Current password" required />
+            <input id="totp-disable-code" type="text" inputmode="numeric" maxlength="6" placeholder="6-digit TOTP code" required />
+            <button type="submit" class="btn btn-danger">Disable 2FA</button>
+          </form>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <h3>Special API Tokens (Mobile Apps &amp; External Integrations)</h3>
+          </div>
+          <form id="create-token-form" class="form-row">
+            <input name="name" type="text" placeholder="Token name (e.g. ios-app)" required />
+            <select name="role">
+              <option value="superadmin">superadmin (Full Access)</option>
+              <option value="domain_admin">domain_admin (Scoped Domains)</option>
+            </select>
+            <input name="allowed_domains" type="text" placeholder="Allowed domains CSV (optional)" />
+            <button type="submit" class="btn btn-primary">Generate Special Token</button>
+          </form>
+          <div id="new-token-banner" class="banner banner-ok hidden" style="margin-top:12px;">
+            <div><strong>New token generated (copy now — shown only once):</strong></div>
+            <div class="inline-code-row" style="margin-top:6px;">
+              <code id="new-token-val" class="wrap-val"></code>
+              <button type="button" class="btn btn-secondary btn-sm" id="copy-new-token">Copy Token</button>
+            </div>
+          </div>
+          <div class="table-wrap" style="margin-top:14px;">
+            <table>
+              <thead><tr><th>Name</th><th>Role</th><th>Allowed Domains</th><th>Created</th><th>Last Used</th><th>Action</th></tr></thead>
+              <tbody id="tokens-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 

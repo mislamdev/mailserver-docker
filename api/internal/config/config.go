@@ -20,6 +20,8 @@ type Config struct {
 	DBPath           string
 	OpenAPIPath      string
 	AdminAPIKey      string
+	AdminUsername    string
+	AdminPassword    string
 	JWTSecret        string
 	CORSOrigins      []string
 	RateLimitRPS     int
@@ -41,6 +43,8 @@ func Load() *Config {
 		DBPath:           envOrDefault("API_DB_PATH", "/var/lib/mail-api/mail-api.db"),
 		OpenAPIPath:      envOrDefault("API_OPENAPI_PATH", "/etc/mail-api/openapi.yaml"),
 		AdminAPIKey:      strings.TrimSpace(os.Getenv("API_ADMIN_KEY")),
+		AdminUsername:    envOrDefault("API_ADMIN_USERNAME", "admin"),
+		AdminPassword:    strings.TrimSpace(os.Getenv("API_ADMIN_PASSWORD")),
 		JWTSecret:        strings.TrimSpace(os.Getenv("API_JWT_SECRET")),
 		CORSOrigins:      splitCSV(envOrDefault("API_CORS_ORIGINS", "*")),
 		RateLimitRPS:     envIntOrDefault("API_RATE_LIMIT_RPS", 30),
