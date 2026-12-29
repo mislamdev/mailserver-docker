@@ -23,7 +23,16 @@ $internalTlsOptions = [
         'allow_self_signed' => true,
     ],
 ];
+
+// Explicit Roundcube 1.6+ IMAP & SMTP host configuration (implicit TLS on 993 is most reliable in PHP)
+$imapHost = getenv('ROUNDCUBEMAIL_DEFAULT_HOST') ?: 'ssl://mailserver';
+$imapPort = getenv('ROUNDCUBEMAIL_DEFAULT_PORT') ?: '993';
+$config['imap_host'] = $imapHost . ':' . $imapPort;
 $config['imap_conn_options'] = $internalTlsOptions;
+
+$smtpHost = getenv('ROUNDCUBEMAIL_SMTP_SERVER') ?: 'tls://mailserver';
+$smtpPort = getenv('ROUNDCUBEMAIL_SMTP_PORT') ?: '587';
+$config['smtp_host'] = $smtpHost . ':' . $smtpPort;
 $config['smtp_conn_options'] = $internalTlsOptions;
 
 // ManageSieve plugin (Vacation Auto-Responder & Server-Side Filters on DMS port 4190)
