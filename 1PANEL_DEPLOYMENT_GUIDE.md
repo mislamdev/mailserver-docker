@@ -6,11 +6,11 @@ This step-by-step guide explains how to deploy the **Docker Mailserver + Mail Co
 
 ## Architecture on a 1Panel VPS
 
+- **Shared `1panel-network` (`compose.1panel.yaml`):** Attaches `mailserver`, `mail-roundcube`, and `mail-control-api` directly to 1Panel's existing `1panel-network` so **1Panel OpenResty** and any other 1Panel apps can connect directly by container name (`http://mail-control-api:8080`, `http://mail-roundcube:80`, `mailserver:587`).
 - **1Panel OpenResty (Nginx)** owns ports `80` and `443` and handles HTTPS + automatic Let's Encrypt renewals.
-- **`mail-control-api`** binds strictly to `127.0.0.1:8080` (proxied by 1Panel).
-- **`mail-roundcube`** binds strictly to `127.0.0.1:8081` (proxied by 1Panel).
 - **`mailserver` (`docker-mailserver`)** binds mail ports `25`, `143`, `465`, `587`, `993` directly and reads the SSL certificate pushed by 1Panel (auto-reloading Postfix & Dovecot whenever 1Panel renews it).
-- **`dms-socket-proxy`** runs on an internal-only Docker network (`mail-control`) with zero host ports exposed.
+- **`dms-socket-proxy`** stays strictly isolated on the private `mail-control` (`internal: true`) network — never attached to `1panel-network`.
+- *(On standalone VPS without 1Panel, omit `compose.1panel.yaml` and run `docker compose --profile caddy up -d` using the normal self-managed `mail-internal` network.)*
 
 ---
 
@@ -77,6 +77,10 @@ echo "API_JWT_SECRET=$(openssl rand -hex 32)"
 
 Edit `/opt/mailserver/deploy/.env`:
 ```env
+# Attach mailserver, roundcube, and api to 1Panel's existing network
+COMPOSE_FILE=compose.yaml:compose.1panel.yaml
+ONEPANEL_NETWORK=1panel-network
+
 # Primary Mail Server Identity
 DMS_FQDN=mail.yourdomain.com
 PRIMARY_DOMAIN=yourdomain.com
@@ -143,7 +147,7 @@ You can now inspect container health, CPU, RAM, and logs in **1Panel → Contain
 ### 5.1 Roundcube Webmail (`webmail.yourdomain.com`)
 1. Go to **1Panel → Websites → Create Website → Reverse Proxy**:
    - **Primary Domain:** `webmail.yourdomain.com`
-   - **Proxy Address:** `http://127.0.0.1:8081`
+   - **Proxy Address:** `http://mail-roundcube:80` *(over `1panel-network`, or `http://127.0.0.1:8081`)*
 2. Open the newly created website → **HTTPS**:
    - Enable HTTPS and select your 1Panel certificate.
 3. Open **Configuration → Config File** and add inside the `server { ... }` block (matches Roundcube's 25 MB upload limit):
@@ -151,15 +155,15 @@ You can now inspect container health, CPU, RAM, and logs in **1Panel → Contain
    client_max_body_size 30m;
    ```
 
-### 5.2 Mail Control API (`api.mail.yourdomain.com`)
+### 5.2 Mail Control Panel & API (`api.mail.yourdomain.com`)
 1. Go to **1Panel → Websites → Create Website → Reverse Proxy**:
    - **Primary Domain:** `api.mail.yourdomain.com`
-   - **Proxy Address:** `http://127.0.0.1:8080`
+   - **Proxy Address:** `http://mail-control-api:8080` *(over `1panel-network`, or `http://127.0.0.1:8080`)*
 2. Enable **HTTPS** with your 1Panel certificate.
 3. Open **Configuration → Config File** and add this `location` block inside `server { ... }` so live mail log streaming works smoothly without Nginx buffering:
    ```nginx
    location /api/v1/system/logs/stream {
-       proxy_pass http://127.0.0.1:8080;
+       proxy_pass http://mail-control-api:8080;
        proxy_http_version 1.1;
        proxy_set_header Upgrade $http_upgrade;
        proxy_set_header Connection "upgrade";

@@ -1,0 +1,36 @@
+---
+# 1Panel Network Overlay
+# Attaches mailserver, roundcube, and api to 1Panel's existing external `1panel-network`
+# so 1Panel OpenResty and other 1Panel apps can communicate directly by container name:
+#   - Roundcube:       http://mail-roundcube:80
+#   - Mail Control API: http://mail-control-api:8080
+#   - SMTP/IMAP:       mailserver:587 / mailserver:143
+#
+# Note: `docker-socket-proxy` remains strictly isolated on `mail-control` (never on 1panel-network).
+#
+# Enable automatically by setting in deploy/.env:
+#   COMPOSE_FILE=compose.yaml:compose.1panel.yaml
+# Or run explicitly:
+#   docker compose -f compose.yaml -f compose.1panel.yaml up -d
+
+services:
+  mailserver:
+    networks:
+      - mail-internal
+      - 1panel-network
+
+  roundcube:
+    networks:
+      - mail-internal
+      - 1panel-network
+
+  api:
+    networks:
+      - mail-internal
+      - mail-control
+      - 1panel-network
+
+networks:
+  1panel-network:
+    name: ${ONEPANEL_NETWORK:-1panel-network}
+    external: true

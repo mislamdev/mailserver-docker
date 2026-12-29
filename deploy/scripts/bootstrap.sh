@@ -16,6 +16,12 @@ fi
 # shellcheck disable=SC1091
 source "${DEPLOY_DIR}/.env"
 
+# Support 1Panel overlay automatically when COMPOSE_FILE is set in .env
+COMPOSE_ARGS=(-f "${DEPLOY_DIR}/compose.yaml")
+if [[ "${COMPOSE_FILE:-}" == *"compose.1panel.yaml"* ]]; then
+  COMPOSE_ARGS+=(-f "${DEPLOY_DIR}/compose.1panel.yaml")
+fi
+
 ACCOUNTS_FILE="${DEPLOY_DIR}/docker-data/dms/config/postfix-accounts.cf"
 mkdir -p "${DEPLOY_DIR}/docker-data/dms/config"
 
@@ -24,7 +30,7 @@ if [[ ! -s "${ACCOUNTS_FILE}" ]]; then
   INIT_PASS="${1:-$(openssl rand -base64 16 | tr -dc 'A-Za-z0-9' | head -c 16)}"
 
   echo "==> No mail accounts found. Creating initial account: ${POSTMASTER}"
-  docker compose -f "${DEPLOY_DIR}/compose.yaml" run --rm --no-deps --entrypoint setup \
+  docker compose "${COMPOSE_ARGS[@]}" run --rm --no-deps --entrypoint setup \
     mailserver email add "${POSTMASTER}" "${INIT_PASS}"
 
   echo "================================================================"
@@ -38,4 +44,4 @@ else
 fi
 
 echo "==> Starting full mail server stack..."
-docker compose -f "${DEPLOY_DIR}/compose.yaml" up -d --build
+docker compose "${COMPOSE_ARGS[@]}" up -d --build
