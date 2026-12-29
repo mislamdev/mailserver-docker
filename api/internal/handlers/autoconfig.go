@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"mail-control-api/internal/autoconfig"
 	"mail-control-api/internal/dms"
 )
@@ -56,7 +54,7 @@ func (s *Server) handleMicrosoftAutodiscover(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleAppleMobileConfig(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return

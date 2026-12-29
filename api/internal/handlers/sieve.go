@@ -9,8 +9,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"mail-control-api/internal/auth"
 	"mail-control-api/internal/dms"
 	"mail-control-api/internal/sieve"
@@ -55,7 +53,7 @@ func (s *Server) validateSieveWithDMS(ctx context.Context, script string) error 
 }
 
 func (s *Server) handleGetAutoResponder(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -85,7 +83,7 @@ func (s *Server) handleGetAutoResponder(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleUpdateAutoResponder(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -150,7 +148,7 @@ func (s *Server) handleUpdateAutoResponder(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) handleGetMailboxSieve(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -180,7 +178,7 @@ func (s *Server) handleGetMailboxSieve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateMailboxSieve(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -235,7 +233,7 @@ func (s *Server) handleUpdateMailboxSieve(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleGetGlobalSieve(w http.ResponseWriter, r *http.Request) {
-	pos := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "position")))
+	pos := urlParam(r, "position")
 	if pos != "before" && pos != "after" {
 		writeError(w, http.StatusBadRequest, "invalid_position", "position must be 'before' or 'after'")
 		return
@@ -258,7 +256,7 @@ func (s *Server) handleGetGlobalSieve(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateGlobalSieve(w http.ResponseWriter, r *http.Request) {
-	pos := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "position")))
+	pos := urlParam(r, "position")
 	if pos != "before" && pos != "after" {
 		writeError(w, http.StatusBadRequest, "invalid_position", "position must be 'before' or 'after'")
 		return

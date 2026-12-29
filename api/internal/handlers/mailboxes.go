@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/go-chi/chi/v5"
-
 	"mail-control-api/internal/auth"
 	"mail-control-api/internal/dms"
 	"mail-control-api/internal/store"
@@ -194,7 +192,7 @@ func (s *Server) handleCreateMailbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetMailbox(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -243,7 +241,7 @@ func (s *Server) handleGetMailbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUpdateMailboxPassword(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -284,7 +282,7 @@ func (s *Server) handleUpdateMailboxPassword(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *Server) handleDeleteMailbox(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -303,6 +301,8 @@ func (s *Server) handleDeleteMailbox(w http.ResponseWriter, r *http.Request) {
 	args := []string{"email", "del"}
 	if r.URL.Query().Get("purge_data") == "true" {
 		args = append(args, "-y")
+	} else {
+		args = append(args, "-n")
 	}
 	args = append(args, email)
 
@@ -319,7 +319,7 @@ func (s *Server) handleDeleteMailbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSetMailboxQuota(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -369,7 +369,7 @@ func (s *Server) handleSetMailboxQuota(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleExpungeMailbox(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -415,7 +415,7 @@ func (s *Server) handleExpungeMailbox(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetMailboxRestrictions(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return
@@ -436,7 +436,7 @@ func (s *Server) handleGetMailboxRestrictions(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleUpdateMailboxRestrictions(w http.ResponseWriter, r *http.Request) {
-	email := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "email")))
+	email := urlParam(r, "email")
 	if err := dms.ValidateEmail(email); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
 		return

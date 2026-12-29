@@ -135,7 +135,21 @@ func TestMailboxesAliasesCatchAllSendersAndRelays(t *testing.T) {
 		t.Fatalf("add relay failed: %d %s", rec.Code, rec.Body.String())
 	}
 
-	if len(*cmds) < 5 {
-		t.Fatalf("expected at least 5 DMS exec commands, got %d", len(*cmds))
+	// 7. Regression: percent-encoded %40 email in password update & non-interactive delete (-n / -y)
+	if rec := doReq(http.MethodPatch, "/api/v1/mailboxes/alice%40example.com/password", `{"password":"NewStrongPassword999"}`); rec.Code != http.StatusOK {
+		t.Fatalf("percent-encoded password update failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(http.MethodDelete, "/api/v1/mailboxes/alice%40example.com", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("percent-encoded mailbox delete failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify last exec command passed `-n` so delmailuser never blocks waiting for interactive prompt
+	lastCmd := (*cmds)[len(*cmds)-1]
+	if strings.Join(lastCmd, " ") != "setup email del -n alice@example.com" {
+		t.Fatalf("expected non-interactive 'setup email del -n alice@example.com', got %v", lastCmd)
+	}
+
+	if len(*cmds) < 7 {
+		t.Fatalf("expected at least 7 DMS exec commands, got %d", len(*cmds))
 	}
 }

@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -243,4 +245,13 @@ func writeError(w http.ResponseWriter, status int, code, message string) {
 		"code":    code,
 		"message": message,
 	})
+}
+
+// urlParam returns a chi URL parameter after percent-decoding (e.g. `%40` -> `@`).
+func urlParam(r *http.Request, key string) string {
+	raw := chi.URLParam(r, key)
+	if decoded, err := url.PathUnescape(raw); err == nil {
+		raw = decoded
+	}
+	return strings.ToLower(strings.TrimSpace(raw))
 }

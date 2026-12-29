@@ -883,6 +883,21 @@
     } catch (err) { toast(err.message, true); }
   });
 
+  // In-page Action Modal helper (replaces browser prompt/confirm for reliable UX)
+  function openModal(title, htmlContent) {
+    $("#modal-title").textContent = title;
+    $("#modal-body").innerHTML = htmlContent;
+    $("#action-modal").classList.remove("hidden");
+  }
+  function closeModal() {
+    $("#action-modal").classList.add("hidden");
+    $("#modal-body").innerHTML = "";
+  }
+  $("#modal-close-btn").addEventListener("click", closeModal);
+  $("#action-modal").addEventListener("click", (e) => {
+    if (e.target.id === "action-modal") closeModal();
+  });
+
   // Mailbox row actions
   $("#mailboxes-tbody").addEventListener("click", async (e) => {
     const t = e.target.closest("button");
@@ -892,25 +907,105 @@
         const res = await api("POST", "/webmail/sso-token", { email: t.dataset.mbWebmail });
         window.open(res.webmail_url, "_blank", "noopener");
       } else if (t.dataset.mbPass) {
-        const pw = prompt(`New password for ${t.dataset.mbPass} (min 8 chars):`);
-        if (!pw) return;
-        await api("PATCH", `/mailboxes/${encodeURIComponent(t.dataset.mbPass)}/password`, { password: pw });
-        toast("Password updated");
+        const email = t.dataset.mbPass;
+        openModal(`Change Password — ${email}`, `
+          <form id="modal-pass-form" class="form-stack">
+            <label class="field">
+              <span>New password (min 8 characters)</span>
+              <div class="input-group">
+                <input id="modal-new-pass" type="password" minlength="8" placeholder="Enter new password" required style="flex:1;" />
+                <button type="button" id="modal-toggle-pass" class="btn btn-secondary btn-sm">Show</button>
+                <button type="button" id="modal-gen-pass" class="btn btn-secondary btn-sm">Generate</button>
+              </div>
+            </label>
+            <div class="btn-group">
+              <button type="submit" class="btn btn-primary">Update Password</button>
+              <button type="button" class="btn btn-secondary" id="modal-cancel-btn">Cancel</button>
+            </div>
+          </form>
+        `);
+        $("#modal-cancel-btn").addEventListener("click", closeModal);
+        $("#modal-toggle-pass").addEventListener("click", () => {
+          const inp = $("#modal-new-pass");
+          const showing = inp.type === "text";
+          inp.type = showing ? "password" : "text";
+          $("#modal-toggle-pass").textContent = showing ? "Show" : "Hide";
+        });
+        $("#modal-gen-pass").addEventListener("click", () => {
+          const pw = generateStrongPassword(16);
+          const inp = $("#modal-new-pass");
+          inp.value = pw;
+          inp.type = "text";
+          $("#modal-toggle-pass").textContent = "Hide";
+          navigator.clipboard?.writeText(pw).catch(() => {});
+          toast("Password generated & copied");
+        });
+        $("#modal-pass-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          try {
+            await api("PATCH", `/mailboxes/${encodeURIComponent(email)}/password`, {
+              password: $("#modal-new-pass").value,
+            });
+            closeModal();
+            toast(`Password updated for ${email}`);
+          } catch (err) { toast(err.message, true); }
+        });
       } else if (t.dataset.mbQuota) {
-        const q = prompt(`New quota for ${t.dataset.mbQuota} (e.g. 5G, or 0 to remove):`, "2G");
-        if (q === null) return;
-        await api("PUT", `/mailboxes/${encodeURIComponent(t.dataset.mbQuota)}/quota`, { quota: q });
-        toast("Quota updated");
-        loadMailboxes();
+        const email = t.dataset.mbQuota;
+        openModal(`Update Quota — ${email}`, `
+          <form id="modal-quota-form" class="form-stack">
+            <label class="field">
+              <span>Quota limit (e.g. 500M, 2G, 10G, or 0 for unlimited)</span>
+              <input id="modal-new-quota" type="text" value="2G" required />
+            </label>
+            <div class="btn-group">
+              <button type="submit" class="btn btn-primary">Save Quota</button>
+              <button type="button" class="btn btn-secondary" id="modal-cancel-btn">Cancel</button>
+            </div>
+          </form>
+        `);
+        $("#modal-cancel-btn").addEventListener("click", closeModal);
+        $("#modal-quota-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          try {
+            await api("PUT", `/mailboxes/${encodeURIComponent(email)}/quota`, {
+              quota: $("#modal-new-quota").value.trim(),
+            });
+            closeModal();
+            toast(`Quota updated for ${email}`);
+            loadMailboxes();
+          } catch (err) { toast(err.message, true); }
+        });
       } else if (t.dataset.mbAr) {
         $("#ar-email").value = t.dataset.mbAr;
         switchView("autoresponder");
         $("#ar-load-btn").click();
       } else if (t.dataset.mbDel) {
-        if (!confirm(`Delete mailbox ${t.dataset.mbDel}?`)) return;
-        await api("DELETE", `/mailboxes/${encodeURIComponent(t.dataset.mbDel)}`);
-        toast("Mailbox deleted");
-        loadMailboxes();
+        const email = t.dataset.mbDel;
+        openModal(`Delete Mailbox — ${email}`, `
+          <form id="modal-del-form" class="form-stack">
+            <p class="muted" style="margin:0;">Are you sure you want to delete <strong class="mono">${esc(email)}</strong>?</p>
+            <label class="checkbox-field">
+              <input id="modal-purge-data" type="checkbox" />
+              <span>Also permanently delete stored mail files (<code>/var/mail</code>)</span>
+            </label>
+            <div class="btn-group">
+              <button type="submit" class="btn btn-danger">Delete Mailbox</button>
+              <button type="button" class="btn btn-secondary" id="modal-cancel-btn">Cancel</button>
+            </div>
+          </form>
+        `);
+        $("#modal-cancel-btn").addEventListener("click", closeModal);
+        $("#modal-del-form").addEventListener("submit", async (ev) => {
+          ev.preventDefault();
+          const purge = $("#modal-purge-data").checked ? "?purge_data=true" : "";
+          try {
+            await api("DELETE", `/mailboxes/${encodeURIComponent(email)}${purge}`);
+            closeModal();
+            toast(`Mailbox ${email} deleted`);
+            loadMailboxes();
+          } catch (err) { toast(err.message, true); }
+        });
       }
     } catch (err) { toast(err.message, true); }
   });
