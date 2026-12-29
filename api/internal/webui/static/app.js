@@ -220,9 +220,60 @@
 
   // Mailboxes
   async function loadMailboxes() {
-    const data = await api("GET", "/mailboxes");
-    state.mailboxes = data.mailboxes || [];
+    const [mbData, domData] = await Promise.all([
+      api("GET", "/mailboxes"),
+      api("GET", "/domains").catch(() => ({ domains: [] })),
+    ]);
+    state.mailboxes = mbData.mailboxes || [];
+    state.domains = domData.domains || [];
+    populateMailboxDomainSelect();
     renderMailboxes();
+  }
+
+  function populateMailboxDomainSelect() {
+    const sel = $("#mb-domain");
+    if (!sel) return;
+    const prev = sel.value;
+    const domainNames = new Set((state.domains || []).map((d) => d.domain));
+    for (const m of state.mailboxes || []) {
+      if (m.domain) domainNames.add(m.domain);
+    }
+    const sorted = Array.from(domainNames).sort();
+    if (!sorted.length) {
+      sel.innerHTML = `<option value="">Add a domain first…</option>`;
+      return;
+    }
+    sel.innerHTML = sorted.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+    if (prev && sorted.includes(prev)) {
+      sel.value = prev;
+    }
+    const matched = (state.domains || []).find((d) => d.domain === sel.value);
+    if (matched?.default_quota && $("#mb-quota")) {
+      $("#mb-quota").value = matched.default_quota;
+    }
+  }
+
+  function generateStrongPassword(length = 16) {
+    const lower = "abcdefghijkmnopqrstuvwxyz";
+    const upper = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    const digits = "23456789";
+    const symbols = "!@#$%^&*-_+=";
+    const all = lower + upper + digits + symbols;
+    const pick = (chars) => {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      return chars[buf[0] % chars.length];
+    };
+    const out = [pick(lower), pick(upper), pick(digits), pick(symbols)];
+    while (out.length < length) out.push(pick(all));
+    // Fisher-Yates shuffle
+    for (let i = out.length - 1; i > 0; i--) {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      const j = buf[0] % (i + 1);
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out.join("");
   }
 
   function renderMailboxes() {
@@ -658,18 +709,60 @@
     }
   });
 
+  // Mailbox domain change -> apply domain default quota
+  $("#mb-domain").addEventListener("change", () => {
+    const matched = (state.domains || []).find((d) => d.domain === $("#mb-domain").value);
+    if (matched?.default_quota) {
+      $("#mb-quota").value = matched.default_quota;
+    }
+  });
+
+  // Password show/hide, generate, and copy controls
+  $("#mb-toggle-pass").addEventListener("click", () => {
+    const inp = $("#mb-password");
+    const showing = inp.type === "text";
+    inp.type = showing ? "password" : "text";
+    $("#mb-toggle-pass").textContent = showing ? "Show" : "Hide";
+  });
+
+  $("#mb-gen-pass").addEventListener("click", () => {
+    const pw = generateStrongPassword(16);
+    const inp = $("#mb-password");
+    inp.value = pw;
+    inp.type = "text";
+    $("#mb-toggle-pass").textContent = "Hide";
+    navigator.clipboard?.writeText(pw).catch(() => {});
+    toast("Strong password generated & copied");
+  });
+
+  $("#mb-copy-pass").addEventListener("click", () => {
+    const pw = $("#mb-password").value;
+    if (!pw) return toast("Enter or generate a password first", true);
+    navigator.clipboard?.writeText(pw);
+    toast("Password copied");
+  });
+
   // Create mailbox
   $("#create-mailbox-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const localRaw = $("#mb-local").value.trim().toLowerCase();
+    const localPart = localRaw.includes("@") ? localRaw.split("@")[0] : localRaw;
+    const domain = $("#mb-domain").value.trim().toLowerCase();
+    if (!localPart || !domain) {
+      return toast("Enter a username and select a domain", true);
+    }
+    const email = `${localPart}@${domain}`;
     try {
       await api("POST", "/mailboxes", {
-        email: String(fd.get("email")).trim(),
-        password: String(fd.get("password")),
-        quota: String(fd.get("quota") || ""),
+        email,
+        password: $("#mb-password").value,
+        quota: $("#mb-quota").value.trim(),
       });
-      e.target.reset();
-      toast("Mailbox created");
+      $("#mb-local").value = "";
+      $("#mb-password").value = "";
+      $("#mb-password").type = "password";
+      $("#mb-toggle-pass").textContent = "Show";
+      toast(`Mailbox ${email} created`);
       loadMailboxes();
     } catch (err) { toast(err.message, true); }
   });

@@ -224,9 +224,20 @@
             <h3>Create Email Account</h3>
           </div>
           <form id="create-mailbox-form" class="form-row">
-            <input name="email" type="email" placeholder="user@example.com" required />
-            <input name="password" type="password" minlength="8" placeholder="Password (min 8 chars)" required />
-            <input name="quota" type="text" placeholder="Quota (e.g. 2G)" value="2G" />
+            <div class="input-group">
+              <input id="mb-local" name="local_part" type="text" placeholder="username" required autocomplete="off" />
+              <span class="input-addon">@</span>
+              <select id="mb-domain" name="domain" required>
+                <option value="">Select domain…</option>
+              </select>
+            </div>
+            <div class="input-group">
+              <input id="mb-password" name="password" type="password" minlength="8" placeholder="Password (min 8 chars)" required autocomplete="new-password" />
+              <button type="button" id="mb-toggle-pass" class="btn btn-secondary btn-sm">Show</button>
+              <button type="button" id="mb-gen-pass" class="btn btn-secondary btn-sm">Generate</button>
+              <button type="button" id="mb-copy-pass" class="btn btn-secondary btn-sm">Copy</button>
+            </div>
+            <input id="mb-quota" name="quota" type="text" placeholder="Quota (e.g. 2G)" value="2G" style="width:110px;min-width:100px;" />
             <button type="submit" class="btn btn-primary">Create Mailbox</button>
           </form>
         </div>
