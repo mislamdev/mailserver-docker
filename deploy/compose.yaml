@@ -6,57 +6,57 @@ services:
   # 1. Docker Mailserver (Core MTA / IMAP / Sieve / Rspamd / Fail2ban)
   # ===========================================================================
   mailserver:
-    image: ghcr.io/docker-mailserver/docker-mailserver:latest
+    image: ghcr.io/docker-mailserver/docker-mailserver:18
     container_name: mailserver
     hostname: ${DMS_FQDN:-mail.example.test}
     restart: unless-stopped
     stop_grace_period: 1m
     cap_add:
-      - NET_ADMIN # Required when DMS_ENABLE_FAIL2BAN=1
+      - NET_ADMIN # Required when ENABLE_FAIL2BAN=1
     environment:
       - TZ=${TZ:-UTC}
-      - DMS_FQDN=${DMS_FQDN:-mail.example.test}
-      - DMS_POSTMASTER_ADDRESS=${DMS_POSTMASTER_ADDRESS:-postmaster@example.test}
-      - DMS_LOG_LEVEL=${DMS_LOG_LEVEL:-info}
+      - OVERRIDE_HOSTNAME=${DMS_FQDN:-mail.example.test}
+      - POSTMASTER_ADDRESS=${DMS_POSTMASTER_ADDRESS:-postmaster@example.test}
+      - LOG_LEVEL=${DMS_LOG_LEVEL:-info}
 
       # TLS / SSL (Default: manual with 1Panel-pushed certs)
-      - DMS_SSL_TYPE=${DMS_SSL_TYPE:-manual}
-      - DMS_SSL_CERT_PATH=${DMS_SSL_CERT_PATH:-/etc/dms/custom-certs/fullchain.pem}
-      - DMS_SSL_KEY_PATH=${DMS_SSL_KEY_PATH:-/etc/dms/custom-certs/privkey.pem}
+      - SSL_TYPE=${DMS_SSL_TYPE:-manual}
+      - SSL_CERT_PATH=${DMS_SSL_CERT_PATH:-/etc/dms/custom-certs/fullchain.pem}
+      - SSL_KEY_PATH=${DMS_SSL_KEY_PATH:-/etc/dms/custom-certs/privkey.pem}
       - DMS_TLS_LEVEL=${DMS_TLS_LEVEL:-modern}
 
       # Anti-Spam, DKIM, DMARC & Spoof Protection
-      - DMS_ENABLE_RSPAMD=${DMS_ENABLE_RSPAMD:-1}
-      - DMS_ENABLE_RSPAMD_VALKEY=${DMS_ENABLE_RSPAMD_VALKEY:-1}
-      - DMS_RSPAMD_LEARN=${DMS_RSPAMD_LEARN:-1}
-      - DMS_RSPAMD_GREYLISTING=${DMS_RSPAMD_GREYLISTING:-0}
-      - DMS_RSPAMD_HFILTER=${DMS_RSPAMD_HFILTER:-1}
-      - DMS_MOVE_SPAM_TO_JUNK=${DMS_MOVE_SPAM_TO_JUNK:-1}
-      - DMS_MARK_SPAM_AS_READ=${DMS_MARK_SPAM_AS_READ:-0}
-      - DMS_SPOOF_PROTECTION=${DMS_SPOOF_PROTECTION:-1}
+      - ENABLE_RSPAMD=${DMS_ENABLE_RSPAMD:-1}
+      - ENABLE_RSPAMD_VALKEY=${DMS_ENABLE_RSPAMD_VALKEY:-1}
+      - RSPAMD_LEARN=${DMS_RSPAMD_LEARN:-1}
+      - RSPAMD_GREYLISTING=${DMS_RSPAMD_GREYLISTING:-0}
+      - RSPAMD_HFILTER=${DMS_RSPAMD_HFILTER:-1}
+      - MOVE_SPAM_TO_JUNK=${DMS_MOVE_SPAM_TO_JUNK:-1}
+      - MARK_SPAM_AS_READ=${DMS_MARK_SPAM_AS_READ:-0}
+      - SPOOF_PROTECTION=${DMS_SPOOF_PROTECTION:-1}
 
       # Optional Heavy / Legacy Filters
-      - DMS_ENABLE_CLAMAV=${DMS_ENABLE_CLAMAV:-0}
-      - DMS_ENABLE_AMAVIS=${DMS_ENABLE_AMAVIS:-0}
-      - DMS_ENABLE_SPAMASSASSIN=${DMS_ENABLE_SPAMASSASSIN:-0}
-      - DMS_ENABLE_OPENDKIM=${DMS_ENABLE_OPENDKIM:-0}
-      - DMS_ENABLE_OPENDMARC=${DMS_ENABLE_OPENDMARC:-0}
-      - DMS_ENABLE_POLICYD_SPF=${DMS_ENABLE_POLICYD_SPF:-0}
+      - ENABLE_CLAMAV=${DMS_ENABLE_CLAMAV:-0}
+      - ENABLE_AMAVIS=${DMS_ENABLE_AMAVIS:-0}
+      - ENABLE_SPAMASSASSIN=${DMS_ENABLE_SPAMASSASSIN:-0}
+      - ENABLE_OPENDKIM=${DMS_ENABLE_OPENDKIM:-0}
+      - ENABLE_OPENDMARC=${DMS_ENABLE_OPENDMARC:-0}
+      - ENABLE_POLICYD_SPF=${DMS_ENABLE_POLICYD_SPF:-0}
 
       # Hosting Features (IMAP, ManageSieve, Quotas, Shared Mailboxes, Fail2ban, MTA-STS)
-      - DMS_ENABLE_IMAP=${DMS_ENABLE_IMAP:-1}
-      - DMS_ENABLE_POP3=${DMS_ENABLE_POP3:-0}
-      - DMS_ENABLE_MANAGESIEVE=${DMS_ENABLE_MANAGESIEVE:-1}
-      - DMS_ENABLE_QUOTAS=${DMS_ENABLE_QUOTAS:-1}
-      - DMS_ENABLE_SHARED_MAILBOXES=${DMS_ENABLE_SHARED_MAILBOXES:-1}
-      - DMS_ENABLE_FAIL2BAN=${DMS_ENABLE_FAIL2BAN:-1}
-      - DMS_ENABLE_MTA_STS=${DMS_ENABLE_MTA_STS:-1}
-      - DMS_ENABLE_SRS=${DMS_ENABLE_SRS:-0}
+      - ENABLE_IMAP=${DMS_ENABLE_IMAP:-1}
+      - ENABLE_POP3=${DMS_ENABLE_POP3:-0}
+      - ENABLE_MANAGESIEVE=${DMS_ENABLE_MANAGESIEVE:-1}
+      - ENABLE_QUOTAS=${DMS_ENABLE_QUOTAS:-1}
+      - ENABLE_SHARED_MAILBOXES=${DMS_ENABLE_SHARED_MAILBOXES:-1}
+      - ENABLE_FAIL2BAN=${DMS_ENABLE_FAIL2BAN:-1}
+      - ENABLE_MTA_STS=${DMS_ENABLE_MTA_STS:-1}
+      - ENABLE_SRS=${DMS_ENABLE_SRS:-0}
 
       # Limits & Protocols
-      - DMS_POSTFIX_MESSAGE_SIZE_LIMIT=${DMS_POSTFIX_MESSAGE_SIZE_LIMIT:-25000000}
-      - DMS_POSTFIX_INET_PROTOCOLS=${DMS_POSTFIX_INET_PROTOCOLS:-all}
-      - DMS_DOVECOT_INET_PROTOCOLS=${DMS_DOVECOT_INET_PROTOCOLS:-all}
+      - POSTFIX_MESSAGE_SIZE_LIMIT=${DMS_POSTFIX_MESSAGE_SIZE_LIMIT:-25000000}
+      - POSTFIX_INET_PROTOCOLS=${DMS_POSTFIX_INET_PROTOCOLS:-all}
+      - DOVECOT_INET_PROTOCOLS=${DMS_DOVECOT_INET_PROTOCOLS:-all}
     ports:
       # SMTP (Server-to-Server, STARTTLS, no auth)
       - target: 25
