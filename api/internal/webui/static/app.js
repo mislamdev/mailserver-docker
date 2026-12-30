@@ -105,12 +105,22 @@
     logs: "Live Logs & Audit",
   };
 
+  function closeSidebar() {
+    $("#sidebar").classList.remove("open");
+    $("#sidebar-backdrop").classList.add("hidden");
+  }
+
+  function openSidebar() {
+    $("#sidebar").classList.add("open");
+    $("#sidebar-backdrop").classList.remove("hidden");
+  }
+
   function switchView(name) {
     state.activeView = name;
     $$(".nav-item").forEach((b) => b.classList.toggle("active", b.dataset.view === name));
     $$(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${name}`));
     $("#view-title").textContent = viewTitles[name] || name;
-    $("#sidebar").classList.remove("open");
+    closeSidebar();
     loadCurrentView();
   }
 
@@ -751,7 +761,18 @@
     if (btn) switchView(btn.dataset.view);
   });
 
-  $("#menu-toggle").addEventListener("click", () => $("#sidebar").classList.toggle("open"));
+  $("#menu-toggle").addEventListener("click", () => {
+    if ($("#sidebar").classList.contains("open")) closeSidebar();
+    else openSidebar();
+  });
+  $("#sidebar-close").addEventListener("click", closeSidebar);
+  $("#sidebar-backdrop").addEventListener("click", closeSidebar);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      closeSidebar();
+      closeModal();
+    }
+  });
   $("#refresh-btn").addEventListener("click", loadCurrentView);
   $("#mailbox-filter").addEventListener("input", renderMailboxes);
 

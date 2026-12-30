@@ -20,8 +20,10 @@
 
 * { box-sizing: border-box; }
 
-body {
+html, body {
   margin: 0;
+  padding: 0;
+  overflow-x: hidden;
   font-family: var(--sans);
   font-size: 14px;
   line-height: 1.5;
@@ -55,6 +57,29 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
   gap: 10px;
   padding: 18px 16px;
   border-bottom: 1px solid #1e293b;
+}
+
+.brand-text { flex: 1; min-width: 0; }
+
+.sidebar-close {
+  background: transparent;
+  border: 1px solid #334155;
+  color: #cbd5e1;
+  border-radius: 6px;
+  width: 30px;
+  height: 30px;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.55);
+  z-index: 45;
 }
 
 .brand-mark {
@@ -180,7 +205,7 @@ code, .mono { font-family: var(--mono); font-size: 12.5px; }
 
 .two-col {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 16px;
 }
 
@@ -228,7 +253,8 @@ textarea {
   border-radius: 6px;
   background: #fff;
   color: var(--ink);
-  min-width: 150px;
+  min-width: 140px;
+  max-width: 100%;
 }
 
 input:focus, select:focus, textarea:focus {
@@ -270,7 +296,11 @@ input:focus, select:focus, textarea:focus {
 .btn-group { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 
 /* Tables */
-.table-wrap { overflow-x: auto; }
+.table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
 th { font-weight: 600; color: var(--muted); font-size: 12px; background: #fafafa; }
@@ -304,10 +334,12 @@ tr:last-child td { border-bottom: 0; }
 .inline-code-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   padding: 10px 12px;
   background: #f3f4f6;
   border-radius: 6px;
+  word-break: break-all;
 }
 
 .totp-qr-layout {
@@ -370,9 +402,11 @@ tr:last-child td { border-bottom: 0; }
 .auth-card {
   background: #fff;
   border-radius: 10px;
-  padding: 26px;
-  max-width: 420px;
+  padding: 24px;
+  max-width: 440px;
   width: 100%;
+  max-height: 92dvh;
+  overflow-y: auto;
   box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
 }
 
@@ -407,15 +441,104 @@ tr:last-child td { border-bottom: 0; }
 
 .mobile-only { display: none; }
 
-@media (max-width: 820px) {
+/* Tablet & Small Laptop */
+@media (max-width: 960px) {
   .mobile-only { display: inline-flex; }
   .sidebar {
     position: fixed;
     inset: 0 auto 0 0;
+    width: 260px;
+    max-width: 82vw;
     z-index: 50;
     transform: translateX(-100%);
     transition: transform 0.2s ease;
+    overflow-y: auto;
   }
   .sidebar.open { transform: translateX(0); }
+  .topbar { padding: 12px 16px; }
   .view { padding: 16px; }
+}
+
+/* Mobile Phones */
+@media (max-width: 640px) {
+  .topbar {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .topbar h2 { font-size: 15.5px; }
+  .topbar-right { width: 100%; justify-content: space-between; }
+
+  .view { padding: 12px; }
+  .panel { padding: 14px 12px; margin-bottom: 14px; }
+  .panel-header { gap: 8px; margin-bottom: 12px; }
+  .panel-header .btn-group { width: 100%; }
+
+  .stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .stat-box { padding: 12px; }
+  .stat-box strong { font-size: 20px; }
+
+  .form-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .form-row > input,
+  .form-row > select,
+  .form-row > button,
+  .form-row > .input-group,
+  .search-input {
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  .input-group {
+    display: flex;
+    width: 100%;
+  }
+  .input-group > input,
+  .input-group > select {
+    flex: 1 1 110px;
+    min-width: 0;
+  }
+
+  /* Prevent iOS Safari zoom on input focus */
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  input[type="number"],
+  input[type="date"],
+  select,
+  textarea {
+    font-size: 16px;
+    min-width: 0;
+  }
+
+  .btn { min-height: 38px; }
+  .btn-sm { min-height: 32px; }
+
+  .totp-qr-layout {
+    flex-direction: column;
+    align-items: center;
+  }
+  .totp-qr-details {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .auth-card { padding: 18px 16px; }
+  .auth-tabs { flex-direction: column; }
+
+  table { font-size: 12.5px; }
+  th, td { padding: 8px 7px; }
+  .wrap-val { max-width: 240px; }
+
+  .toast-container {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
 }
