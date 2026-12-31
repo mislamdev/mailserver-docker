@@ -70,6 +70,14 @@ type AuditEntry struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
+// SavedDestination represents a reusable forwarding destination email saved in SQLite.
+type SavedDestination struct {
+	ID        int64     `json:"id"`
+	Email     string    `json:"email"`
+	Label     string    `json:"label,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 // Store wraps the SQLite database connection.
 type Store struct {
 	db *sql.DB
@@ -166,6 +174,13 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_logs_actor ON audit_logs(actor);
+
+CREATE TABLE IF NOT EXISTS saved_destinations (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	email TEXT NOT NULL UNIQUE,
+	label TEXT NOT NULL DEFAULT '',
+	created_at TEXT NOT NULL
+);
 `
 	_, err := s.db.Exec(schema)
 	return err
@@ -491,6 +506,64 @@ func (s *Store) UpdateAdminUser(ctx context.Context, id int64, role string, allo
 // DeleteAdminUser removes a panel/app user by ID.
 func (s *Store) DeleteAdminUser(ctx context.Context, id int64) error {
 	res, err := s.db.ExecContext(ctx, `DELETE FROM admin_users WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// CreateSavedDestination stores a reusable forwarding destination address.
+func (s *Store) CreateSavedDestination(ctx context.Context, email, label string) (*SavedDestination, error) {
+	now := time.Now().UTC()
+	e := strings.ToLower(strings.TrimSpace(email))
+	l := strings.TrimSpace(label)
+	res, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO saved_destinations (email, label, created_at) VALUES (?, ?, ?)`,
+		e, l, now.Format(time.RFC3339),
+	)
+	if err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			return nil, ErrConflict
+		}
+		return nil, err
+	}
+	id, _ := res.LastInsertId()
+	return &SavedDestination{ID: id, Email: e, Label: l, CreatedAt: now}, nil
+}
+
+// ListSavedDestinations returns all saved forwarding destination addresses.
+func (s *Store) ListSavedDestinations(ctx context.Context) ([]SavedDestination, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, email, label, created_at FROM saved_destinations ORDER BY email ASC`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]SavedDestination, 0)
+	for rows.Next() {
+		var (
+			d          SavedDestination
+			createdStr string
+		)
+		if err := rows.Scan(&d.ID, &d.Email, &d.Label, &createdStr); err != nil {
+			return nil, err
+		}
+		d.CreatedAt, _ = time.Parse(time.RFC3339, createdStr)
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSavedDestination removes a saved destination by ID.
+func (s *Store) DeleteSavedDestination(ctx context.Context, id int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM saved_destinations WHERE id = ?`, id)
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"mail-control-api/internal/auth"
 	"mail-control-api/internal/dms"
+	"mail-control-api/internal/store"
 )
 
 func (s *Server) handleListAliases(w http.ResponseWriter, r *http.Request) {
@@ -455,6 +457,61 @@ func (s *Server) handleDeleteRelay(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.ExitCode != 0 {
 		writeError(w, http.StatusBadGateway, "relay_delete_failed", strings.TrimSpace(res.Stdout+" "+res.Stderr))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// -----------------------------------------------------------------------------
+// Saved / Reusable Forwarding Destination Addresses
+// -----------------------------------------------------------------------------
+
+func (s *Server) handleListDestinations(w http.ResponseWriter, r *http.Request) {
+	items, err := s.Store.ListSavedDestinations(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"destinations": items})
+}
+
+func (s *Server) handleCreateDestination(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+		Label string `json:"label"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_json", "invalid request body")
+		return
+	}
+	req.Email = strings.ToLower(strings.TrimSpace(req.Email))
+	if err := dms.ValidateEmail(req.Email); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_email", err.Error())
+		return
+	}
+	created, err := s.Store.CreateSavedDestination(r.Context(), req.Email, req.Label)
+	if errors.Is(err, store.ErrConflict) {
+		writeError(w, http.StatusConflict, "destination_exists", "destination email is already saved")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) handleDeleteDestination(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id <= 0 {
+		writeError(w, http.StatusBadRequest, "invalid_id", "invalid destination id")
+		return
+	}
+	if err := s.Store.DeleteSavedDestination(r.Context(), id); errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "not_found", "destination not found")
+		return
+	} else if err != nil {
+		writeError(w, http.StatusInternalServerError, "store_error", err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

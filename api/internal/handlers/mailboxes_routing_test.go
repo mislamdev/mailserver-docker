@@ -152,4 +152,15 @@ func TestMailboxesAliasesCatchAllSendersAndRelays(t *testing.T) {
 	if len(*cmds) < 7 {
 		t.Fatalf("expected at least 7 DMS exec commands, got %d", len(*cmds))
 	}
+
+	// 8. Saved reusable destination addresses CRUD
+	if rec := doReq(http.MethodPost, "/api/v1/destinations", `{"email":"ops@gmail.com","label":"Ops Gmail"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("create destination failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(http.MethodGet, "/api/v1/destinations", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "ops@gmail.com") {
+		t.Fatalf("list destinations failed: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(http.MethodDelete, "/api/v1/destinations/1", ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete destination failed: %d", rec.Code)
+	}
 }

@@ -114,12 +114,15 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Get("/mailboxes/{email}/restrictions", s.handleGetMailboxRestrictions)
 				r.Put("/mailboxes/{email}/restrictions", s.handleUpdateMailboxRestrictions)
 
-				// Aliases, Forwarders, Catch-All & Authorized Send-As
+				// Aliases, Forwarders, Catch-All, Saved Destinations & Authorized Send-As
 				r.Get("/aliases", s.handleListAliases)
 				r.Post("/aliases", s.handleCreateAlias)
 				r.Delete("/aliases", s.handleDeleteAlias)
 				r.Put("/domains/{domain}/catchall", s.handleSetCatchAll)
 				r.Delete("/domains/{domain}/catchall", s.handleDeleteCatchAll)
+				r.Get("/destinations", s.handleListDestinations)
+				r.Post("/destinations", s.handleCreateDestination)
+				r.Delete("/destinations/{id}", s.handleDeleteDestination)
 				r.Get("/senders", s.handleListSenders)
 				r.Post("/senders", s.handleAddSender)
 				r.Delete("/senders", s.handleDeleteSender)

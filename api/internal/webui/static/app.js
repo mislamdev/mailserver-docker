@@ -7,6 +7,9 @@
     activeView: "overview",
     selectedDomain: "",
     mailboxes: [],
+    domains: [],
+    savedDestinations: [],
+    selectedAliasDests: [],
     logAbort: null,
   };
 
@@ -317,25 +320,113 @@
       : `<tr><td colspan="5" class="muted">No mailboxes found.</td></tr>`;
   }
 
-  // Routing (Aliases & Relays)
+  // Routing (Aliases, Catch-All, Saved Destinations & Relays)
+  function populateDomainDropdown(selectEl, domainNames) {
+    if (!selectEl) return;
+    const prev = selectEl.value;
+    if (!domainNames.length) {
+      selectEl.innerHTML = `<option value="">Add a domain first…</option>`;
+      return;
+    }
+    selectEl.innerHTML = domainNames.map((d) => `<option value="${esc(d)}">${esc(d)}</option>`).join("");
+    if (prev && domainNames.includes(prev)) selectEl.value = prev;
+  }
+
+  function populateDestinationPicker(selectEl) {
+    if (!selectEl) return;
+    const mailboxes = (state.mailboxes || []).map((m) => m.email).sort();
+    const saved = (state.savedDestinations || []).slice().sort((a, b) => a.email.localeCompare(b.email));
+
+    let html = `<option value="">Choose destination…</option>`;
+    if (mailboxes.length) {
+      html += `<optgroup label="Mailboxes">` +
+        mailboxes.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join("") +
+        `</optgroup>`;
+    }
+    if (saved.length) {
+      html += `<optgroup label="Saved Destinations">` +
+        saved.map((d) => `<option value="${esc(d.email)}">${esc(d.email)}${d.label ? ` (${esc(d.label)})` : ""}</option>`).join("") +
+        `</optgroup>`;
+    }
+    selectEl.innerHTML = html;
+  }
+
+  function renderAliasDestChips() {
+    const box = $("#alias-dest-chips");
+    if (!box) return;
+    box.innerHTML = state.selectedAliasDests.map((email) => `
+      <span class="chip">${esc(email)}<button type="button" data-remove-chip="${esc(email)}" aria-label="Remove">&times;</button></span>
+    `).join("");
+  }
+
+  function addAliasDestinations(rawList) {
+    for (const raw of rawList) {
+      const email = String(raw || "").trim().toLowerCase();
+      if (email && !state.selectedAliasDests.includes(email)) {
+        state.selectedAliasDests.push(email);
+      }
+    }
+    renderAliasDestChips();
+  }
+
   async function loadRouting() {
-    const [alData, relData] = await Promise.all([
+    const [alData, relData, domData, mbData, destData] = await Promise.all([
       api("GET", "/aliases"),
       api("GET", "/relays").catch(() => ({ relays: [] })),
+      api("GET", "/domains").catch(() => ({ domains: [] })),
+      api("GET", "/mailboxes").catch(() => ({ mailboxes: [] })),
+      api("GET", "/destinations").catch(() => ({ destinations: [] })),
     ]);
+
+    state.domains = domData.domains || [];
+    state.mailboxes = mbData.mailboxes || [];
+    state.savedDestinations = destData.destinations || [];
+
+    const domainSet = new Set(state.domains.map((d) => d.domain));
+    for (const m of state.mailboxes) {
+      if (m.domain) domainSet.add(m.domain);
+    }
+    const sortedDomains = Array.from(domainSet).sort();
+
+    populateDomainDropdown($("#alias-domain"), sortedDomains);
+    populateDomainDropdown($("#catchall-domain"), sortedDomains);
+    populateDomainDropdown($("#relay-domain"), sortedDomains);
+    populateDestinationPicker($("#alias-dest-picker"));
+    populateDestinationPicker($("#catchall-dest-picker"));
+    renderAliasDestChips();
+
+    // Saved Destinations table
+    $("#saved-dests-tbody").innerHTML = state.savedDestinations.length
+      ? state.savedDestinations.map((d) => `
+        <tr>
+          <td class="mono"><strong>${esc(d.email)}</strong></td>
+          <td class="muted">${esc(d.label || "—")}</td>
+          <td><button class="btn btn-danger btn-sm" data-del-saved-dest="${d.id}">Remove</button></td>
+        </tr>`).join("")
+      : `<tr><td colspan="3" class="muted">No saved destinations yet. Add external emails above for quick selection.</td></tr>`;
 
     const aliases = alData.aliases || [];
     $("#aliases-tbody").innerHTML = aliases.length
-      ? aliases.map((a) => `
-        <tr>
-          <td class="mono">${esc(a.Source || a.source)}</td>
-          <td class="mono">${esc((a.Destinations || a.destinations || []).join(", "))}</td>
-          <td>${(a.IsCatchAll || a.is_catchall) ? `<span class="pill pill-warn">Catch-All</span>` : `Alias / Forwarder`}</td>
-          <td>${(a.IsCatchAll || a.is_catchall)
-            ? `<button class="btn btn-danger btn-sm" data-del-catchall="${esc((a.Source || a.source).replace(/^@/, ""))}">Remove</button>`
-            : `<button class="btn btn-danger btn-sm" data-del-alias-src="${esc(a.Source || a.source)}" data-del-alias-dst="${esc((a.Destinations || a.destinations || [])[0] || "")}">Delete</button>`
-          }</td>
-        </tr>`).join("")
+      ? aliases.map((a) => {
+          const src = a.Source || a.source;
+          const dests = a.Destinations || a.destinations || [];
+          const isCatch = !!(a.IsCatchAll || a.is_catchall);
+          const destChips = isCatch
+            ? `<span class="mono">${esc(dests.join(", "))}</span>`
+            : `<div class="chip-list">` + dests.map((d) => `
+                <span class="chip">${esc(d)}<button type="button" title="Remove destination" data-del-alias-src="${esc(src)}" data-del-alias-dst="${esc(d)}">&times;</button></span>
+              `).join("") + `</div>`;
+          return `
+            <tr>
+              <td class="mono"><strong>${esc(src)}</strong></td>
+              <td>${destChips}</td>
+              <td>${isCatch ? `<span class="pill pill-warn">Catch-All</span>` : `Alias / Forwarder`}</td>
+              <td>${isCatch
+                ? `<button class="btn btn-danger btn-sm" data-del-catchall="${esc(src.replace(/^@/, ""))}">Remove</button>`
+                : `<button class="btn btn-danger btn-sm" data-del-alias-all="${esc(src)}" data-del-alias-dests="${esc(JSON.stringify(dests))}">Delete All</button>`
+              }</td>
+            </tr>`;
+        }).join("")
       : `<tr><td colspan="4" class="muted">No aliases or forwarders configured.</td></tr>`;
 
     const relays = relData.relays || [];
@@ -1031,36 +1122,115 @@
     } catch (err) { toast(err.message, true); }
   });
 
-  // Routing forms
+  // Routing forms (Alias/Forwarder with Domain Dropdown + Pick/Type Destinations, Catch-All, Saved Destinations)
+  $("#alias-dest-pick-add").addEventListener("click", () => {
+    const val = $("#alias-dest-picker").value;
+    if (!val) return;
+    addAliasDestinations([val]);
+    $("#alias-dest-picker").value = "";
+  });
+
+  $("#alias-dest-type-add").addEventListener("click", () => {
+    const raw = $("#alias-dest-input").value;
+    if (!raw.trim()) return;
+    addAliasDestinations(raw.split(","));
+    $("#alias-dest-input").value = "";
+  });
+
+  $("#alias-dest-chips").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-chip]");
+    if (!btn) return;
+    state.selectedAliasDests = state.selectedAliasDests.filter((d) => d !== btn.dataset.removeChip);
+    renderAliasDestChips();
+  });
+
   $("#create-alias-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const dests = String(fd.get("destinations")).split(",").map((s) => s.trim()).filter(Boolean);
+    const localRaw = $("#alias-local").value.trim().toLowerCase();
+    const localPart = localRaw.includes("@") ? localRaw.split("@")[0] : localRaw;
+    const domain = $("#alias-domain").value.trim().toLowerCase();
+    if (!localPart || !domain) return toast("Enter source username and select a domain", true);
+
+    // Include any destinations still typed in the text input
+    const typedRaw = $("#alias-dest-input").value.trim();
+    if (typedRaw) addAliasDestinations(typedRaw.split(","));
+    if (!state.selectedAliasDests.length) return toast("Add at least one destination address", true);
+
+    const source = `${localPart}@${domain}`;
+    const dests = state.selectedAliasDests.slice();
+    const shouldSave = $("#alias-save-new-dests").checked;
+
     try {
-      await api("POST", "/aliases", { source: String(fd.get("source")).trim(), destinations: dests });
-      e.target.reset();
-      toast("Forwarder added");
+      await api("POST", "/aliases", { source, destinations: dests });
+
+      // Optionally save new external destinations into reusable directory
+      if (shouldSave) {
+        const known = new Set([
+          ...(state.mailboxes || []).map((m) => m.email),
+          ...(state.savedDestinations || []).map((d) => d.email),
+        ]);
+        for (const d of dests) {
+          if (!known.has(d)) {
+            await api("POST", "/destinations", { email: d, label: "Forwarder" }).catch(() => {});
+          }
+        }
+      }
+
+      $("#alias-local").value = "";
+      $("#alias-dest-input").value = "";
+      state.selectedAliasDests = [];
+      renderAliasDestChips();
+      toast(`Forwarder ${source} created`);
       loadRouting();
     } catch (err) { toast(err.message, true); }
   });
 
+  $("#catchall-dest-picker").addEventListener("change", () => {
+    const val = $("#catchall-dest-picker").value;
+    if (val) $("#catchall-dest-input").value = val;
+  });
+
   $("#catchall-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
-    const dom = String(fd.get("domain")).trim();
+    const dom = $("#catchall-domain").value.trim().toLowerCase();
+    const dest = $("#catchall-dest-input").value.trim().toLowerCase();
+    if (!dom || !dest) return toast("Select a domain and destination", true);
     try {
-      await api("PUT", `/domains/${encodeURIComponent(dom)}/catchall`, { destination: String(fd.get("destination")).trim() });
+      await api("PUT", `/domains/${encodeURIComponent(dom)}/catchall`, { destination: dest });
       toast(`Catch-all saved for ${dom}`);
       loadRouting();
     } catch (err) { toast(err.message, true); }
   });
 
   $("#delete-catchall-btn").addEventListener("click", async () => {
-    const dom = $("#catchall-form input[name='domain']").value.trim();
-    if (!dom) return toast("Enter domain first", true);
+    const dom = $("#catchall-domain").value.trim().toLowerCase();
+    if (!dom) return toast("Select a domain first", true);
     try {
       await api("DELETE", `/domains/${encodeURIComponent(dom)}/catchall`);
       toast(`Catch-all removed for ${dom}`);
+      loadRouting();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#create-dest-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await api("POST", "/destinations", {
+        email: $("#new-dest-email").value.trim(),
+        label: $("#new-dest-label").value.trim(),
+      });
+      e.target.reset();
+      toast("Destination saved");
+      loadRouting();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#saved-dests-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-del-saved-dest]");
+    if (!btn) return;
+    try {
+      await api("DELETE", `/destinations/${btn.dataset.delSavedDest}`);
+      toast("Saved destination removed");
       loadRouting();
     } catch (err) { toast(err.message, true); }
   });
@@ -1075,7 +1245,17 @@
     const al = e.target.closest("[data-del-alias-src]");
     if (al) {
       await api("DELETE", "/aliases", { source: al.dataset.delAliasSrc, destination: al.dataset.delAliasDst });
-      toast("Alias deleted");
+      toast("Destination removed");
+      return loadRouting();
+    }
+    const allBtn = e.target.closest("[data-del-alias-all]");
+    if (allBtn) {
+      const src = allBtn.dataset.delAliasAll;
+      const dests = JSON.parse(allBtn.dataset.delAliasDests || "[]");
+      for (const dst of dests) {
+        await api("DELETE", "/aliases", { source: src, destination: dst });
+      }
+      toast(`Deleted forwarder ${src}`);
       loadRouting();
     }
   });
