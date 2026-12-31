@@ -398,10 +398,15 @@
       <!-- VIEW: Auto-Responder & Sieve -->
       <section class="view" id="view-autoresponder">
         <div class="panel">
-          <div class="panel-header"><h3>Vacation Auto-Responder &amp; Keep-Copy Forwarding</h3></div>
+          <div class="panel-header">
+            <h3>Vacation Auto-Responder &amp; Keep-Copy Forwarding</h3>
+            <span id="ar-status-pill" class="pill pill-muted">Select a mailbox</span>
+          </div>
           <div class="form-row" style="margin-bottom:14px;">
-            <input id="ar-email" type="email" placeholder="alice@example.com" />
-            <button id="ar-load-btn" class="btn btn-secondary">Load Mailbox Settings</button>
+            <select id="ar-email" style="min-width:240px;">
+              <option value="">Select mailbox…</option>
+            </select>
+            <button type="button" id="ar-load-btn" class="btn btn-secondary">Reload Settings</button>
           </div>
           <form id="ar-form" class="form-stack">
             <label class="checkbox-field">
@@ -434,18 +439,63 @@
             </label>
             <div class="two-col">
               <label class="field">
-                <span>Also forward mail to (optional)</span>
+                <span>Pick forward-to destination (optional)</span>
+                <select id="ar-forward-picker">
+                  <option value="">Choose destination…</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Or type forward-to email (optional)</span>
                 <input id="ar-forward" type="email" placeholder="backup@example.com" />
               </label>
-              <label class="checkbox-field" style="align-self:end; padding-bottom:8px;">
-                <input id="ar-keep-copy" type="checkbox" checked />
-                <span>Keep local copy in mailbox</span>
-              </label>
             </div>
+            <label class="checkbox-field">
+              <input id="ar-keep-copy" type="checkbox" checked />
+              <span>Keep local copy in mailbox (<code>redirect :copy</code>)</span>
+            </label>
             <div>
               <button type="submit" class="btn btn-primary">Save Auto-Responder</button>
             </div>
           </form>
+        </div>
+
+        <div class="two-col">
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Mailbox Custom Sieve Script</h3>
+              <span class="muted">Validated via <code>sievec</code></span>
+            </div>
+            <form id="sieve-mailbox-form" class="form-stack">
+              <label class="field">
+                <span>Active script for selected mailbox</span>
+                <textarea id="sieve-mailbox-script" rows="8" class="mono" placeholder='require ["fileinto"];&#10;if header :contains "Subject" "[Alerts]" { fileinto "Alerts"; }'></textarea>
+              </label>
+              <div class="btn-group">
+                <button type="submit" class="btn btn-primary">Save Sieve Script</button>
+                <button type="button" id="sieve-mailbox-clear" class="btn btn-danger">Clear Script</button>
+              </div>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <h3>Global Server Sieve Rules</h3>
+              <select id="sieve-global-pos" style="min-width:130px;">
+                <option value="before">before (runs first)</option>
+                <option value="after">after (runs last)</option>
+              </select>
+            </div>
+            <form id="sieve-global-form" class="form-stack">
+              <label class="field">
+                <span>Global script (<code>before.dovecot.sieve</code> / <code>after.dovecot.sieve</code>)</span>
+                <textarea id="sieve-global-script" rows="8" class="mono" placeholder='require ["fileinto"];'></textarea>
+              </label>
+              <div class="btn-group">
+                <button type="submit" class="btn btn-primary">Save Global Rule</button>
+                <button type="button" id="sieve-global-reload" class="btn btn-secondary">Reload</button>
+              </div>
+            </form>
+          </div>
         </div>
       </section>
 

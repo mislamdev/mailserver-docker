@@ -135,6 +135,7 @@
         case "domains": await loadDomains(); break;
         case "mailboxes": await loadMailboxes(); break;
         case "routing": await loadRouting(); break;
+        case "autoresponder": await loadAutoResponderView(); break;
         case "shares": await loadShares(); break;
         case "security": await loadSecurity(); break;
         case "ssl": await loadSSL(); break;
@@ -438,6 +439,66 @@
           <td><button class="btn btn-danger btn-sm" data-del-relay="${esc(r.domain)}">Remove</button></td>
         </tr>`).join("")
       : `<tr><td colspan="3" class="muted">No external SMTP relays configured.</td></tr>`;
+  }
+
+  // Auto-Responder & Sieve View
+  async function loadAutoResponderView(preselectEmail = "") {
+    const [mbData, destData] = await Promise.all([
+      api("GET", "/mailboxes").catch(() => ({ mailboxes: [] })),
+      api("GET", "/destinations").catch(() => ({ destinations: [] })),
+    ]);
+    state.mailboxes = mbData.mailboxes || [];
+    state.savedDestinations = destData.destinations || [];
+
+    const sel = $("#ar-email");
+    const prev = preselectEmail || sel.value;
+    const emails = state.mailboxes.map((m) => m.email).sort();
+    if (!emails.length) {
+      sel.innerHTML = `<option value="">Create a mailbox first…</option>`;
+    } else {
+      sel.innerHTML = emails.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join("");
+      if (prev && emails.includes(prev)) sel.value = prev;
+    }
+
+    populateDestinationPicker($("#ar-forward-picker"));
+
+    if (sel.value) {
+      await loadMailboxAutoResponderAndSieve(sel.value);
+    }
+    await loadGlobalSieveScript();
+  }
+
+  async function loadMailboxAutoResponderAndSieve(email) {
+    if (!email) return;
+    try {
+      const [cfg, sieveRes] = await Promise.all([
+        api("GET", `/mailboxes/${encodeURIComponent(email)}/autoresponder`),
+        api("GET", `/mailboxes/${encodeURIComponent(email)}/sieve`).catch(() => ({ script: "" })),
+      ]);
+      $("#ar-enabled").checked = !!cfg.enabled;
+      $("#ar-subject").value = cfg.subject || "";
+      $("#ar-days").value = cfg.days || 1;
+      $("#ar-start").value = cfg.start_date || "";
+      $("#ar-end").value = cfg.end_date || "";
+      $("#ar-body").value = cfg.body || "";
+      $("#ar-forward").value = cfg.forward_to || "";
+      $("#ar-keep-copy").checked = cfg.keep_copy !== false;
+      $("#sieve-mailbox-script").value = sieveRes.script || "";
+
+      const pill = $("#ar-status-pill");
+      pill.textContent = cfg.enabled ? `Auto-Reply ON (${email})` : `Auto-Reply Off (${email})`;
+      pill.className = "pill " + (cfg.enabled ? "pill-ok" : "pill-muted");
+    } catch (err) { toast(err.message, true); }
+  }
+
+  async function loadGlobalSieveScript() {
+    const pos = $("#sieve-global-pos").value || "before";
+    try {
+      const res = await api("GET", `/sieve/global/${pos}`);
+      $("#sieve-global-script").value = res.script || "";
+    } catch {
+      $("#sieve-global-script").value = "";
+    }
   }
 
   // Shared Mailboxes
@@ -1089,9 +1150,9 @@
           } catch (err) { toast(err.message, true); }
         });
       } else if (t.dataset.mbAr) {
-        $("#ar-email").value = t.dataset.mbAr;
+        const targetEmail = t.dataset.mbAr;
         switchView("autoresponder");
-        $("#ar-load-btn").click();
+        loadAutoResponderView(targetEmail);
       } else if (t.dataset.mbDel) {
         const email = t.dataset.mbDel;
         openModal(`Delete Mailbox — ${email}`, `
@@ -1285,28 +1346,27 @@
     loadRouting();
   });
 
-  // Auto-responder
-  $("#ar-load-btn").addEventListener("click", async () => {
+  // Auto-responder & Sieve handlers
+  $("#ar-email").addEventListener("change", () => {
     const email = $("#ar-email").value.trim();
-    if (!email) return toast("Enter mailbox email first", true);
-    try {
-      const cfg = await api("GET", `/mailboxes/${encodeURIComponent(email)}/autoresponder`);
-      $("#ar-enabled").checked = !!cfg.enabled;
-      $("#ar-subject").value = cfg.subject || "";
-      $("#ar-days").value = cfg.days || 1;
-      $("#ar-start").value = cfg.start_date || "";
-      $("#ar-end").value = cfg.end_date || "";
-      $("#ar-body").value = cfg.body || "";
-      $("#ar-forward").value = cfg.forward_to || "";
-      $("#ar-keep-copy").checked = cfg.keep_copy !== false;
-      toast(`Loaded settings for ${email}`);
-    } catch (err) { toast(err.message, true); }
+    if (email) loadMailboxAutoResponderAndSieve(email);
+  });
+
+  $("#ar-load-btn").addEventListener("click", () => {
+    const email = $("#ar-email").value.trim();
+    if (!email) return toast("Select a mailbox first", true);
+    loadMailboxAutoResponderAndSieve(email).then(() => toast(`Reloaded settings for ${email}`));
+  });
+
+  $("#ar-forward-picker").addEventListener("change", () => {
+    const val = $("#ar-forward-picker").value;
+    if (val) $("#ar-forward").value = val;
   });
 
   $("#ar-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = $("#ar-email").value.trim();
-    if (!email) return toast("Enter mailbox email first", true);
+    if (!email) return toast("Select a mailbox first", true);
     try {
       await api("PUT", `/mailboxes/${encodeURIComponent(email)}/autoresponder`, {
         enabled: $("#ar-enabled").checked,
@@ -1318,7 +1378,45 @@
         forward_to: $("#ar-forward").value.trim(),
         keep_copy: $("#ar-keep-copy").checked,
       });
-      toast("Auto-responder saved");
+      toast(`Auto-responder saved for ${email}`);
+      loadMailboxAutoResponderAndSieve(email);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#sieve-mailbox-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = $("#ar-email").value.trim();
+    if (!email) return toast("Select a mailbox first", true);
+    try {
+      await api("PUT", `/mailboxes/${encodeURIComponent(email)}/sieve`, {
+        script: $("#sieve-mailbox-script").value,
+      });
+      toast(`Sieve script compiled & saved for ${email}`);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#sieve-mailbox-clear").addEventListener("click", async () => {
+    const email = $("#ar-email").value.trim();
+    if (!email) return toast("Select a mailbox first", true);
+    try {
+      await api("PUT", `/mailboxes/${encodeURIComponent(email)}/sieve`, { script: "" });
+      $("#sieve-mailbox-script").value = "";
+      toast(`Sieve script removed for ${email}`);
+      loadMailboxAutoResponderAndSieve(email);
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#sieve-global-pos").addEventListener("change", loadGlobalSieveScript);
+  $("#sieve-global-reload").addEventListener("click", () => {
+    loadGlobalSieveScript().then(() => toast("Global Sieve script reloaded"));
+  });
+
+  $("#sieve-global-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pos = $("#sieve-global-pos").value || "before";
+    try {
+      await api("PUT", `/sieve/global/${pos}`, { script: $("#sieve-global-script").value });
+      toast(`Global ${pos} Sieve rule saved`);
     } catch (err) { toast(err.message, true); }
   });
 
