@@ -351,6 +351,16 @@ tr:last-child td { border-bottom: 0; }
 
 .chip button:hover { color: var(--err); }
 
+.rights-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fafafa;
+}
+
 .banner {
   padding: 10px 14px;
   border-radius: 6px;

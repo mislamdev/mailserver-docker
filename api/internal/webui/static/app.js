@@ -502,39 +502,123 @@
   }
 
   // Shared Mailboxes
+  const sharePresets = {
+    readonly: ["lookup", "read"],
+    read_seen: ["lookup", "read", "write-seen"],
+    collab: ["lookup", "read", "write-seen", "write", "insert", "post", "expunge"],
+    admin: ["lookup", "read", "write-seen", "write", "insert", "post", "expunge", "create", "delete", "admin"],
+  };
+
+  function applySharePreset(presetKey) {
+    const set = new Set(sharePresets[presetKey] || sharePresets.read_seen);
+    $$('#share-rights-checks input[name="right"]').forEach((cb) => {
+      cb.checked = set.has(cb.value);
+    });
+  }
+
   async function loadShares() {
-    const data = await api("GET", "/shares");
-    const list = data.shares || [];
+    const [shareData, mbData] = await Promise.all([
+      api("GET", "/shares"),
+      api("GET", "/mailboxes").catch(() => ({ mailboxes: [] })),
+    ]);
+    state.mailboxes = mbData.mailboxes || [];
+    const emails = state.mailboxes.map((m) => m.email).sort();
+
+    const fillMbSelect = (sel, emptyLabel) => {
+      if (!sel) return;
+      const prev = sel.value;
+      if (!emails.length) {
+        sel.innerHTML = `<option value="">${emptyLabel}</option>`;
+        return;
+      }
+      sel.innerHTML = emails.map((e) => `<option value="${esc(e)}">${esc(e)}</option>`).join("");
+      if (prev && emails.includes(prev)) sel.value = prev;
+    };
+    fillMbSelect($("#share-owner"), "Create a mailbox first…");
+    fillMbSelect($("#share-user"), "Create a mailbox first…");
+    if (emails.length > 1 && $("#share-owner").value === $("#share-user").value) {
+      $("#share-user").value = emails.find((e) => e !== $("#share-owner").value) || emails[0];
+    }
+
+    const list = shareData.shares || [];
     $("#shares-tbody").innerHTML = list.length
       ? list.map((s) => `
         <tr>
-          <td class="mono">${esc(s.owner)}</td>
+          <td class="mono"><strong>${esc(s.owner)}</strong></td>
           <td class="mono">${esc(s.mailbox)}</td>
           <td class="mono">${esc(s.user)}</td>
-          <td class="mono">${esc((s.rights || []).join(" "))}</td>
+          <td><div class="chip-list">${(s.rights || []).map((r) => `<span class="chip">${esc(r)}</span>`).join("")}</div></td>
           <td><button class="btn btn-danger btn-sm" data-del-share="${esc(JSON.stringify(s))}">Revoke</button></td>
         </tr>`).join("")
       : `<tr><td colspan="5" class="muted">No shared mailboxes configured.</td></tr>`;
   }
 
   // Security (Queue & Fail2ban)
+  function parseBannedIPs(rawOutput) {
+    const out = [];
+    const ipRe = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
+    let currentJail = "fail2ban";
+    for (const line of String(rawOutput || "").split("\n")) {
+      const jailMatch = line.match(/Banned in\s+([a-zA-Z0-9_-]+)|Status for the jail:\s*([a-zA-Z0-9_-]+)/i);
+      if (jailMatch) {
+        currentJail = jailMatch[1] || jailMatch[2] || currentJail;
+      }
+      if (/banned|ip list/i.test(line) || /^\s*(?:\d{1,3}\.){3}\d{1,3}/.test(line)) {
+        const matches = line.match(ipRe) || [];
+        for (const ip of matches) {
+          if (!out.some((x) => x.ip === ip && x.jail === currentJail)) {
+            out.push({ ip, jail: currentJail });
+          }
+        }
+      }
+    }
+    return out;
+  }
+
   async function loadSecurity() {
     const [qData, f2b] = await Promise.all([
       api("GET", "/queue").catch(() => ({ queue: [] })),
-      api("GET", "/fail2ban").catch(() => ({ output: "Fail2ban unavailable" })),
+      api("GET", "/fail2ban").catch(() => ({ exit_code: 1, output: "Fail2ban unavailable" })),
     ]);
+
     const queue = qData.queue || [];
+    const qPill = $("#queue-count-pill");
+    qPill.textContent = `${queue.length} queued`;
+    qPill.className = "pill " + (queue.length === 0 ? "pill-ok" : "pill-warn");
+
     $("#queue-tbody").innerHTML = queue.length
-      ? queue.map((q) => `
+      ? queue.map((q) => {
+          const recips = (q.recipients || []).map((r) => r.address).filter(Boolean).join(", ");
+          const reason = q.recipients?.[0]?.delay_reason || "";
+          const sizeStr = q.message_size ? fmtBytes(Number(q.message_size)) : "";
+          return `
+            <tr>
+              <td class="mono"><strong>${esc(q.queue_id)}</strong></td>
+              <td>${statusPill(q.queue_name === "active" ? "RUNNING" : q.queue_name)}</td>
+              <td class="mono">${esc(q.sender || "—")}</td>
+              <td class="mono">${esc(recips || "—")}</td>
+              <td class="muted">${esc([sizeStr, reason].filter(Boolean).join(" — ") || "—")}</td>
+              <td><button class="btn btn-danger btn-sm" data-del-queue="${esc(q.queue_id)}">Delete</button></td>
+            </tr>`;
+        }).join("")
+      : `<tr><td colspan="6" class="muted">Mail queue is empty.</td></tr>`;
+
+    const f2bText = f2b.output || "No Fail2ban output.";
+    $("#f2b-output").textContent = f2bText;
+    const f2bRunning = f2b.exit_code === 0 && !/not running/i.test(f2bText);
+    const f2bPill = $("#f2b-status-pill");
+    f2bPill.textContent = f2bRunning ? "Fail2ban Active" : "Not Running";
+    f2bPill.className = "pill " + (f2bRunning ? "pill-ok" : "pill-err");
+
+    const banned = parseBannedIPs(f2bText);
+    $("#f2b-banned-tbody").innerHTML = banned.length
+      ? banned.map((b) => `
         <tr>
-          <td class="mono">${esc(q.queue_id)}</td>
-          <td>${esc(q.queue_name)}</td>
-          <td class="mono">${esc(q.sender)}</td>
-          <td class="muted">${esc(q.recipients?.[0]?.delay_reason || "")}</td>
-          <td><button class="btn btn-danger btn-sm" data-del-queue="${esc(q.queue_id)}">Delete</button></td>
+          <td class="mono"><strong>${esc(b.ip)}</strong></td>
+          <td class="mono">${esc(b.jail)}</td>
+          <td><button class="btn btn-secondary btn-sm" data-quick-unban="${esc(b.ip)}">Unban</button></td>
         </tr>`).join("")
-      : `<tr><td colspan="5" class="muted">Mail queue is empty.</td></tr>`;
-    $("#f2b-output").textContent = f2b.output || "No Fail2ban output.";
+      : `<tr><td colspan="3" class="muted">No banned IPs detected.</td></tr>`;
   }
 
   // SSL / TLS Certificate Manager
@@ -1421,18 +1505,22 @@
   });
 
   // Shares
+  $("#share-rights-preset").addEventListener("change", () => {
+    applySharePreset($("#share-rights-preset").value);
+  });
+
   $("#create-share-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target);
+    const owner = $("#share-owner").value.trim();
+    const user = $("#share-user").value.trim();
+    const mailbox = $("#share-mailbox").value.trim();
+    const rights = $$('#share-rights-checks input[name="right"]:checked').map((cb) => cb.value);
+    if (!owner || !user) return toast("Select both owner and recipient mailboxes", true);
+    if (owner === user) return toast("Owner and recipient must be different mailboxes", true);
+    if (!rights.length) return toast("Select at least one ACL right", true);
     try {
-      await api("POST", "/shares", {
-        owner: String(fd.get("owner")).trim(),
-        mailbox: String(fd.get("mailbox")).trim(),
-        user: String(fd.get("user")).trim(),
-        rights: String(fd.get("rights")).trim().split(/\s+/).filter(Boolean),
-      });
-      e.target.reset();
-      toast("Mailbox share granted");
+      await api("POST", "/shares", { owner, mailbox, user, rights });
+      toast(`Shared ${owner} (${mailbox}) with ${user}`);
       loadShares();
     } catch (err) { toast(err.message, true); }
   });
@@ -1447,10 +1535,24 @@
   });
 
   // Queue & Fail2ban
+  $("#refresh-queue-btn").addEventListener("click", () => {
+    loadSecurity().then(() => toast("Queue & Fail2ban refreshed"));
+  });
+
   $("#flush-queue-btn").addEventListener("click", async () => {
     try {
       await api("POST", "/queue/flush");
       toast("Queue flushed");
+      loadSecurity();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  $("#f2b-banned-tbody").addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-quick-unban]");
+    if (!btn) return;
+    try {
+      await api("POST", "/fail2ban/unban", { ip: btn.dataset.quickUnban });
+      toast(`Unbanned ${btn.dataset.quickUnban}`);
       loadSecurity();
     } catch (err) { toast(err.message, true); }
   });
