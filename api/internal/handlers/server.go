@@ -155,6 +155,7 @@ func NewServer(cfg *config.Config, logger *slog.Logger, st *store.Store, files *
 				r.Post("/queue/flush", s.handleFlushQueue)
 				r.Delete("/queue/{id}", s.handleDeleteQueueItem)
 				r.Get("/fail2ban", s.handleFail2banStatus)
+				r.Get("/fail2ban/inspect/{ip}", s.handleInspectIP)
 				r.Post("/fail2ban/ban", s.handleFail2banAction("ban"))
 				r.Post("/fail2ban/unban", s.handleFail2banAction("unban"))
 				r.Post("/fail2ban/ignore", s.handleFail2banAction("ignore"))

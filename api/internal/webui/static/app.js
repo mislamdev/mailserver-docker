@@ -614,9 +614,14 @@
     $("#f2b-banned-tbody").innerHTML = banned.length
       ? banned.map((b) => `
         <tr>
-          <td class="mono"><strong>${esc(b.ip)}</strong></td>
+          <td class="mono"><button type="button" class="btn btn-ghost btn-sm mono" data-inspect-ip="${esc(b.ip)}" title="Click to inspect PTR, organization, WHOIS &amp; route">${esc(b.ip)}</button></td>
           <td class="mono">${esc(b.jail)}</td>
-          <td><button class="btn btn-secondary btn-sm" data-quick-unban="${esc(b.ip)}">Unban</button></td>
+          <td>
+            <div class="btn-group">
+              <button class="btn btn-secondary btn-sm" data-inspect-ip="${esc(b.ip)}">Inspect</button>
+              <button class="btn btn-secondary btn-sm" data-quick-unban="${esc(b.ip)}">Unban</button>
+            </div>
+          </td>
         </tr>`).join("")
       : `<tr><td colspan="3" class="muted">No banned IPs detected.</td></tr>`;
   }
@@ -1547,7 +1552,84 @@
     } catch (err) { toast(err.message, true); }
   });
 
+  async function openIPInspectorModal(ip) {
+    const cleanIP = String(ip || "").trim().split("/")[0];
+    if (!cleanIP) return toast("Enter a valid IP address to inspect", true);
+
+    openModal(`IP Intelligence — ${cleanIP}`, `<p class="muted">Querying PTR, RDAP / WHOIS organization details…</p>`);
+    try {
+      const info = await api("GET", `/fail2ban/inspect/${encodeURIComponent(cleanIP)}`);
+      const ptrText = (info.ptr && info.ptr.length) ? info.ptr.join(", ") : "None (no Reverse DNS)";
+      const fwdText = (info.forward_ips && info.forward_ips.length) ? info.forward_ips.join(", ") : "—";
+      const statusText = (info.status && info.status.length) ? info.status.join(", ") : "—";
+
+      $("#modal-body").innerHTML = `
+        <div class="table-wrap" style="margin-bottom:12px;">
+          <table>
+            <tbody>
+              <tr><th style="width:140px;">IP Address</th><td class="mono"><strong>${esc(info.ip)}</strong> ${info.is_private ? `<span class="pill pill-muted">Private</span>` : ""}</td></tr>
+              <tr><th>PTR / Domain</th><td class="mono">${esc(ptrText)}</td></tr>
+              <tr><th>Forward DNS</th><td class="mono">${esc(fwdText)}</td></tr>
+              <tr><th>Company / Org</th><td><strong>${esc(info.organization || "Unknown")}</strong></td></tr>
+              <tr><th>Network Name</th><td class="mono">${esc(info.network_name || "—")}</td></tr>
+              <tr><th>CIDR / Range</th><td class="mono">${esc(info.range || "—")}</td></tr>
+              <tr><th>Country</th><td>${esc(info.country || "—")}</td></tr>
+              <tr><th>Abuse Contact</th><td class="mono">${esc(info.abuse_email || "—")}</td></tr>
+              <tr><th>Registry Status</th><td class="muted">${esc(statusText)}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        ${info.rdap_error ? `<div class="banner banner-warn">RDAP note: ${esc(info.rdap_error)}</div>` : ""}
+        <div class="btn-group" style="margin-bottom:10px;">
+          <button type="button" id="modal-trace-btn" class="btn btn-primary btn-sm">Trace Route</button>
+          <button type="button" data-modal-f2b="ban" class="btn btn-danger btn-sm">Ban IP</button>
+          <button type="button" data-modal-f2b="unban" class="btn btn-secondary btn-sm">Unban IP</button>
+          <button type="button" data-modal-f2b="ignore" class="btn btn-secondary btn-sm">Whitelist</button>
+        </div>
+        <pre id="modal-trace-output" class="terminal-box hidden"></pre>
+      `;
+
+      $("#modal-trace-btn").addEventListener("click", async () => {
+        const btn = $("#modal-trace-btn");
+        const box = $("#modal-trace-output");
+        btn.disabled = true;
+        btn.textContent = "Tracing…";
+        box.classList.remove("hidden");
+        box.textContent = `Running route trace to ${info.ip} (up to 15 hops)…`;
+        try {
+          const traced = await api("GET", `/fail2ban/inspect/${encodeURIComponent(info.ip)}?trace=true`);
+          box.textContent = traced.trace_route || traced.trace_error || "No route trace output returned.";
+        } catch (err) {
+          box.textContent = "Trace failed: " + err.message;
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Trace Route";
+        }
+      });
+
+      $("#modal-body").addEventListener("click", async (ev) => {
+        const fBtn = ev.target.closest("[data-modal-f2b]");
+        if (!fBtn) return;
+        try {
+          await api("POST", `/fail2ban/${fBtn.dataset.modalF2b}`, { ip: info.ip });
+          toast(`Fail2ban ${fBtn.dataset.modalF2b} applied to ${info.ip}`);
+          loadSecurity();
+        } catch (err) { toast(err.message, true); }
+      });
+    } catch (err) {
+      $("#modal-body").innerHTML = `<div class="form-error">${esc(err.message)}</div>`;
+    }
+  }
+
+  $("#f2b-inspect-btn").addEventListener("click", () => {
+    openIPInspectorModal($("#f2b-ip").value);
+  });
+
   $("#f2b-banned-tbody").addEventListener("click", async (e) => {
+    const inspectBtn = e.target.closest("[data-inspect-ip]");
+    if (inspectBtn) {
+      return openIPInspectorModal(inspectBtn.dataset.inspectIp);
+    }
     const btn = e.target.closest("[data-quick-unban]");
     if (!btn) return;
     try {

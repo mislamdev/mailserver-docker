@@ -196,6 +196,7 @@ services:
       - DAC_OVERRIDE
       - FOWNER
       - CHOWN
+      - NET_RAW # Required for on-demand Fail2ban IP route trace (traceroute)
     depends_on:
       mailserver:
         condition: service_healthy
